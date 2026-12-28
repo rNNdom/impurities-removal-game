@@ -33,6 +33,8 @@ export function createPayment(root: HTMLElement): { show: (data: PaymentData) =>
           payment.tip > 0
             ? line('pay-tip', ['Propina por no irritar la piel'], `+${formatCoins(payment.tip)}`)
             : line('pay-no-tip', ['Propina: solo si la piel no se irrita'], '0'),
+          !!payment.finds && line('pay-extra', ['Hallazgos especiales'], `+${formatCoins(payment.finds)}`),
+          !!payment.combo && line('pay-extra', ['Propina por tu mejor racha'], `+${formatCoins(payment.combo)}`),
           line('pay-total', ['Total'], `+${formatCoins(payment.total)}`)),
         h('p', { class: 'pay-balance' },
           h('span', { 'aria-hidden': 'true' }, 'Tu saldo'),

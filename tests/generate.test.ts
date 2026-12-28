@@ -91,7 +91,7 @@ describe('generator', () => {
     for (const seed of some) {
       const game = new Game(c, seed);
       for (const [kind, [min, max]] of Object.entries(c.amounts)) {
-        const { total } = game.tally(kind as GoalKind);
+        const total = game.tally(kind as GoalKind).total - game.finds.filter((i) => i.kind === kind).length;
         expect(total, `${kind} with seed ${seed}`).toBeGreaterThanOrEqual(min);
         expect(total).toBeLessThanOrEqual(max);
       }

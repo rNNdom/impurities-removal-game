@@ -1,12 +1,16 @@
+import type { ComboState } from './contracts';
 import { clamp } from './geometry';
 import * as synth from './synth';
-import type { Item, ToolId } from './types';
+import type { Item, Rare, ToolId } from './types';
 
 const ONE_SHOTS = {
   plip: synth.plip, splurt: synth.splurt, pluck: synth.pluck, key: synth.key, tick: synth.tick, bubble: synth.bubble,
   bar: synth.bar, dollop: synth.dollop, peel: synth.peel, rinse: synth.rinse,
   coins: synth.coins, counter: synth.counter,
+  note: synth.note, step: synth.step, hush: synth.hush, find: synth.find, findGolden: synth.findGolden, jarFull: synth.jarFull,
 };
+/** Played in tune and rendered only once: they are melodies, not knocks. */
+const TUNED = new Set<keyof typeof ONE_SHOTS>(['bar', 'note', 'step', 'find', 'findGolden']);
 /** Several takes of each, so a long session does not sound like one sample on repeat. */
 const TAKES = 5;
 
@@ -45,10 +49,70 @@ const FOLLOW_UPS = [
 /** Shortest gap between knocks, in seconds: many at once turn into a rattle instead of one loud hit. */
 const KNOCK_GAP = 0.042;
 
+/** Shortest gap between notes of a run, in seconds, and how far behind the pops they may lag. */
+const NOTE_GAP = 0.06;
+const NOTE_PATIENCE = 0.24;
+/** Enough to be heard on the speaker of a phone, still well under the pops. */
+const NOTE_VOLUME = 0.18;
+const LADDER = PENTATONIC.slice(0, 5);
+
+/**
+ * Notes of the nth extraction of a run, as playback rates of an A3. The scale goes up for ever without ever getting high:
+ * as each octave climbs it fades into the same notes an octave below, which are the ones that go on.
+ */
+export function comboVoices(count: number): { pitch: number; volume: number }[] {
+  const degree = (Math.max(1, count) - 1) % LADDER.length;
+  const faded = degree / LADDER.length;
+  const voices = [{ pitch: semitones(LADDER[degree]), volume: 1 - faded }, { pitch: semitones(LADDER[degree] - 12), volume: faded }];
+  return voices.filter((v) => v.volume > 0);
+}
+
+interface Hit {
+  sound: 'splurt' | 'plip' | 'pluck' | 'tick' | 'dollop' | 'key';
+  volume: number;
+  pitch: number;
+  /** Seconds. */
+  delay: number;
+}
+
+/**
+ * Knocks of a special find giving in little by little, one phase at a time: the everyday ones, scaled.
+ * `step` counts from 1 to `steps`; the last one sounds the most.
+ */
+export function phaseHits({ id }: Rare, step: number, steps: number): Hit[] {
+  const progress = steps > 1 ? clamp((step - 1) / (steps - 1), 0, 1) : 1;
+  switch (id) {
+    // Another stretch of plug: three pops, longer and deeper as the thick end comes out
+    case 'giant':
+      return [0, 1, 2].map((i) => ({
+        sound: 'plip', volume: (0.7 + 0.2 * progress) * [1, 0.85, 0.75][i], pitch: (0.82 - 0.2 * progress) * [1, 0.82, 0.68][i], delay: i * (0.036 + 0.01 * progress),
+      }));
+    // Each eruption is bigger than the last, and leaves something creamy behind
+    case 'volcano':
+      return [
+        ...Array.from({ length: 2 + Math.round(progress * 2) }, (_, i): Hit => ({
+          sound: 'splurt', volume: (0.75 + 0.2 * progress) * 0.88 ** i, pitch: (0.95 - 0.2 * progress) * 0.86 ** i, delay: i * 0.038,
+        })),
+        { sound: 'dollop', volume: 0.35 + 0.15 * progress, pitch: 0.8 - 0.12 * progress, delay: 0.17 },
+      ];
+    // A chip flies off, and the core sounds more hollow every time
+    case 'fossil':
+      return [
+        { sound: 'tick', volume: 0.5, pitch: 0.95, delay: 0 },
+        { sound: 'key', volume: 0.6 + 0.15 * progress, pitch: 1.05 - 0.3 * progress, delay: 0.03 },
+        { sound: 'plip', volume: 0.35, pitch: 0.75 - 0.15 * progress, delay: 0.075 },
+      ];
+    // Hairs: one more turn slips out
+    default:
+      return [{ sound: 'pluck', volume: 0.4, pitch: 0.95 - 0.25 * progress, delay: 0 }];
+  }
+}
+
 /** Pitch of an extraction, from its build-up to the pop: small ones high, big ones low. */
-function extractionPitch({ kind, r }: Item): number {
-  if (kind === 'blackhead') return 1.6 - ((r - 1.8) / 2.2) * 0.85;
-  if (kind === 'pimple') return 1.25 - ((r - 5) / 4) * 0.5;
+export function extractionPitch({ kind, r }: Pick<Item, 'kind' | 'r'>): number {
+  // Special finds are far larger than anything these slopes were made for
+  if (kind === 'blackhead') return Math.max(0.62, 1.6 - ((r - 1.8) / 2.2) * 0.85);
+  if (kind === 'pimple') return Math.max(0.62, 1.25 - ((r - 5) / 4) * 0.5);
   return 1;
 }
 
@@ -71,6 +135,8 @@ export class Sound {
   private held: ToolId | null = null;
   private rise: { gain: GainNode; breath: BiquadFilterNode } | null = null;
   private nextKnock = 0;
+  private nextNote = 0;
+  private run: ComboState | null = null;
   private streak = { count: 0, at: 0 };
 
   /** Browsers only allow audio after a user gesture, hence the lazy setup. */
@@ -88,6 +154,7 @@ export class Sound {
       const box = new ConvolverNode(ctx, { buffer: this.buffer(ctx, synth.boxImpulse(ctx.sampleRate, Math.random)) });
       input.connect(box).connect(new GainNode(ctx, { gain: 0.35 })).connect(limiter);
       this.output = input;
+      this.prepare(ctx, Object.keys(ONE_SHOTS) as (keyof typeof ONE_SHOTS)[]);
     }
     if (this.context.state === 'suspended') void this.context.resume();
     return this.context;
@@ -102,19 +169,28 @@ export class Sound {
   private takesOf(ctx: AudioContext, name: keyof typeof ONE_SHOTS): AudioBuffer[] {
     let takes = this.takes.get(name);
     if (!takes) {
-      takes = Array.from({ length: TAKES }, () => this.buffer(ctx, ONE_SHOTS[name](ctx.sampleRate, Math.random)));
+      takes = Array.from({ length: TUNED.has(name) ? 1 : TAKES }, () => this.buffer(ctx, ONE_SHOTS[name](ctx.sampleRate, Math.random)));
       this.takes.set(name, takes);
     }
     return takes;
+  }
+
+  /** Renders everything ahead of time, one sound per breather, so that none of them holds up a frame when it is first needed. */
+  private prepare(ctx: AudioContext, [name, ...rest]: (keyof typeof ONE_SHOTS)[]): void {
+    if (!name) return;
+    setTimeout(() => {
+      this.takesOf(ctx, name);
+      this.prepare(ctx, rest);
+    }, 40);
   }
 
   private play(name: keyof typeof ONE_SHOTS, volume: number, pitch = 1, delay = 0): void {
     const ctx = this.ready();
     if (!ctx) return;
     const takes = this.takesOf(ctx, name);
-    const loose = name === 'bar' ? 0 : 0.06; // melodies must stay in tune
+    const loose = TUNED.has(name) ? 0 : 0.06; // melodies must stay in tune
     const source = new AudioBufferSourceNode(ctx, {
-      buffer: takes[Math.floor(Math.random() * TAKES)], playbackRate: pitch * (1 + (Math.random() - 0.5) * loose),
+      buffer: takes[Math.floor(Math.random() * takes.length)], playbackRate: pitch * (1 + (Math.random() - 0.5) * loose),
     });
     source.connect(new GainNode(ctx, { gain: volume })).connect(this.output!);
     source.start(ctx.currentTime + delay);
@@ -231,6 +307,45 @@ export class Sound {
         if (tool === 'tweezers') this.knock('pluck', 0.6, 1.1, 0.3);
         else this.knock('tick', 0.4, 0.85 + Math.random() * 0.4, 0.09); // shaving: a fine, uneven patter
     }
+  }
+
+  /**
+   * Every change of the run of clean extractions: a very soft note that climbs, a small flourish on each step and a muffled
+   * goodbye when a run that had reached one is cut. `quiet` only takes note, e.g. on sitting down with a visit.
+   */
+  combo(state: ComboState, quiet = false): void {
+    const before = this.run;
+    this.run = { ...state };
+    if (quiet || !before) return;
+    if (state.count < before.count) {
+      if (before.tier > 0) this.play('hush', 0.26, 1, 0.24); // once the skin has complained
+      return;
+    }
+    if (state.count === before.count) return;
+    if (state.tier > before.tier) return this.play('step', 0.3, semitones(LADDER[Math.min(state.tier, LADDER.length) - 1]), 0.12);
+    const ctx = this.ready();
+    if (!ctx) return;
+    // Behind the pops, never on top of them
+    const at = Math.max(ctx.currentTime + 0.1, this.nextNote);
+    if (at - ctx.currentTime > NOTE_PATIENCE) return;
+    this.nextNote = at + NOTE_GAP;
+    for (const { pitch, volume } of comboVoices(state.count)) this.play('note', NOTE_VOLUME * volume, pitch, at - ctx.currentTime);
+  }
+
+  /** Part of a special find comes out, but not the end of it: that one is for cleaned() and found(). */
+  phase(rare: Rare, step: number, steps: number): void {
+    for (const { sound, volume, pitch, delay } of phaseHits(rare, step, steps)) this.play(sound, volume, pitch, delay);
+  }
+
+  /** A special find is out. Call it together with cleaned(): it waits for the pops. */
+  found(rare: Rare): void {
+    if (rare.golden) this.play('findGolden', 0.6, 1, 0.2);
+    else this.play('find', 0.52, 1, 0.2);
+  }
+
+  /** The jar is full to the brim. */
+  jarFull(): void {
+    this.play('jarFull', 0.45, 1, 0.3);
   }
 
   /** Interface button. */

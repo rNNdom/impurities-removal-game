@@ -136,6 +136,91 @@ export function bar(rate: number, rng: Rng): Float32Array {
   return normalise(out, 0.8);
 }
 
+/** Mixes `sound` in from second `at` on. */
+function mix(out: Float32Array, rate: number, sound: Float32Array, at: number, volume: number): void {
+  const start = Math.floor(at * rate);
+  for (let i = 0; i < sound.length && start + i < out.length; i++) out[start + i] += sound[i] * volume;
+}
+
+/** A wooden bar, lower and rounder than the one of the melodies: these are heard all the time. */
+function mallet(rate: number, frequency: number, decay: number): Float32Array {
+  const out = new Float32Array(Math.floor(decay * 6 * rate));
+  addBubble(out, rate, { at: 0, frequency, climb: 0, decay, volume: 1 });
+  addBubble(out, rate, { at: 0, frequency: frequency * 2.76, climb: 0, decay: decay * 0.22, volume: 0.16 });
+  return out;
+}
+
+/** One more clean extraction, tuned to A3: felt more than heard. */
+export function note(rate: number, rng: Rng): Float32Array {
+  const out = mallet(rate, 220, 0.055);
+  const tap = dullNoise(out.length, rate, 600, rng);
+  for (let i = 0; i < out.length; i++) out[i] += tap[i] * 0.1 * Math.exp(-i / rate / 0.004);
+  return normalise(out, 0.8);
+}
+
+/** A run reaching its next step: a firm knock and two bars, the second a fifth above. */
+export function step(rate: number, rng: Rng): Float32Array {
+  const out = new Float32Array(Math.floor(0.68 * rate));
+  mix(out, rate, thock(rate, rng, 110, 0.034), 0, 0.7);
+  mix(out, rate, mallet(rate, 165, 0.08), 0.01, 0.7);
+  mix(out, rate, mallet(rate, 247.5, 0.085), 0.11, 0.8);
+  return normalise(out, 0.8);
+}
+
+/** A run that ends: two felt-covered steps down. Tells, does not scold. */
+export function hush(rate: number, rng: Rng): Float32Array {
+  const out = new Float32Array(Math.floor(0.44 * rate));
+  const felt = dullNoise(out.length, rate, 260, rng);
+  for (let i = 0; i < out.length; i++) out[i] = felt[i] * 0.2 * Math.exp(-i / rate / 0.03);
+  addBubble(out, rate, { at: 0, frequency: 147, climb: -0.06, decay: 0.04, volume: 0.9 });
+  addBubble(out, rate, { at: 0.13, frequency: 110, climb: -0.08, decay: 0.048, volume: 0.8 });
+  return normalise(out, 0.7);
+}
+
+/** Seconds, frequency and volume of each bar. */
+type Score = [number, number, number][];
+
+function motif(rate: number, rng: Rng, seconds: number, score: Score): Float32Array {
+  const out = new Float32Array(Math.floor(seconds * rate));
+  for (const [at, frequency, volume] of score) {
+    mix(out, rate, mallet(rate, frequency, 0.095), at, volume);
+    mix(out, rate, thock(rate, rng, frequency, 0.012), at, volume * 0.35);
+  }
+  return out;
+}
+
+/** A special find: two knocks on the lid of a box and a short phrase in wood. */
+export function find(rate: number, rng: Rng): Float32Array {
+  const out = motif(rate, rng, 1.05, [[0.17, 165, 0.7], [0.26, 220, 0.75], [0.35, 277.2, 0.8], [0.48, 329.6, 0.75], [0.48, 165, 0.7]]);
+  mix(out, rate, thock(rate, rng, 98, 0.034), 0, 0.8);
+  mix(out, rate, thock(rate, rng, 131, 0.03), 0.08, 0.7);
+  return normalise(out, 0.82);
+}
+
+/** The golden one: the same phrase, longer, with its basses and a full chord to rest on. */
+export function findGolden(rate: number, rng: Rng): Float32Array {
+  const out = motif(rate, rng, 1.75, [
+    [0.17, 165, 0.7], [0.26, 220, 0.75], [0.35, 277.2, 0.8], [0.48, 329.6, 0.7], [0.48, 110, 0.7],
+    [0.66, 277.2, 0.6], [0.75, 329.6, 0.65], [0.84, 370, 0.65], [0.84, 146.8, 0.65],
+    [1.04, 440, 0.45], [1.055, 329.6, 0.5], [1.07, 277.2, 0.55], [1.085, 220, 0.65], [1.1, 110, 0.9],
+  ]);
+  mix(out, rate, thock(rate, rng, 98, 0.034), 0, 0.8);
+  mix(out, rate, thock(rate, rng, 131, 0.03), 0.08, 0.7);
+  mix(out, rate, thock(rate, rng, 82, 0.045), 1.1, 0.7);
+  return normalise(out, 0.82);
+}
+
+/** A jar filled to the brim: the contents settle, the lid turns twice and shuts. */
+export function jarFull(rate: number, rng: Rng): Float32Array {
+  const out = new Float32Array(Math.floor(1.05 * rate));
+  for (let i = 0; i < 7; i++) mix(out, rate, thock(rate, rng, between(rng, 200, 270) - i * 12, 0.013), i * 0.036 + rng() * 0.012, 0.35 + i * 0.03);
+  mix(out, rate, thock(rate, rng, 170, 0.018), 0.36, 0.5);
+  mix(out, rate, thock(rate, rng, 150, 0.018), 0.47, 0.6);
+  mix(out, rate, thock(rate, rng, 92, 0.045), 0.6, 1);
+  mix(out, rate, mallet(rate, 185, 0.07), 0.61, 0.5);
+  return normalise(out, 0.85);
+}
+
 /** Rinsing: a handful of round water drops. */
 export function rinse(rate: number, rng: Rng): Float32Array {
   const out = new Float32Array(Math.floor(0.7 * rate));

@@ -21,8 +21,9 @@ Importa el repositorio en Vercel. Detecta Vite solo: build `npm run build`, sali
 
 1. **Sala.** El juego siempre abre aquí. La ficha de cada cliente dice qué pide, cuánto paga y qué falta para atenderlo.
 2. **Visita.** Cada una genera una cara nueva. La bandeja muestra solo tus herramientas y la lista, solo lo que trae ese cliente. Puedes volver a la sala y continuar después; atender a otra persona pide confirmar que se pierde el avance.
-3. **Cobro.** 100% del pago con 3 estrellas, 80% con 2 y 50% con 1, más un 20% de propina si la piel no se irritó ni una vez. Cada visita se cobra una sola vez, en el momento en que la cara queda limpia, aunque se cierre la página.
+3. **Cobro.** 100% del pago con 3 estrellas, 80% con 2 y 50% con 1, más un 20% de propina si la piel no se irritó ni una vez, y extras por los hallazgos y por la mejor racha. Cada visita se cobra una sola vez, en el momento en que la cara queda limpia, aunque se cierre la página.
 4. **Tienda.** Herramientas para casos nuevos y mejoras que cambian cómo se juegan las que ya tienes.
+5. **Colección.** Todo lo que sacas cae al frasco; los llenos quedan en la repisa y los hallazgos, en el álbum. Se guarda junto con el cobro.
 
 | Cliente | Trae | Paga | Hace falta comprar |
 | --- | --- | --- | --- |
@@ -50,6 +51,22 @@ Quien ya jugaba antes de que existieran los clientes conserva todas las herramie
 | Lagañas y suciedad de ojos | Gasa con pasadas suaves (cambiarla al ensuciarse) |
 | Zonas secas | Crema, solo sobre piel limpia |
 
+### Hallazgos especiales
+
+Cada cara esconde uno, a veces dos, y Don Popi tres. Se limpian con las herramientas de siempre, pero salen por tramos. Pagan 15 monedas; los dorados (1 de cada 12), 60.
+
+| Hallazgo | Es un | Cómo sale |
+| --- | --- | --- |
+| El Titán | Punto negro enorme | En cuatro tramos, con una pausa entre cada uno. La tira no puede con él |
+| La Interminable | Pelo encarnado | Aguja, y luego tirar y tirar |
+| El Volcán | Espinilla | Tres erupciones, cada una con otra fuerza: hay que soltar entre una y otra |
+| El Fósil | Lagaña | Se desgasta por capas con la gasa |
+| La Antena | Pelo de entrecejo, nariz u oreja | Larguísima. Si se corta, solo se pierde el tramo en curso |
+
+### Rachas
+
+Cada extracción limpia con dedos, extractor, aspirador o pinzas suma una, y cada tira despegada con calma, otra. Irritar la piel o cortar un pelo la termina; el tiempo, nunca. La mejor racha de la visita da un 5% del pago por cada escalón alcanzado: 5, 12, 25, 45 y 70.
+
 Pasarse de fuerza o afeitar a contrapelo irrita la piel y baja la calificación. El rodillo frío quita el enrojecimiento, no recupera estrellas.
 
 ## Controles
@@ -70,18 +87,21 @@ Pasarse de fuerza o afeitar a contrapelo irrita la piel y baja la calificación.
 | `src/career.ts` | Une perfil y visita: retomar, migrar, cobrar una sola vez y armar la sala |
 | `src/character.ts` | Presets de personaje: colores, relieve, zonas y cantidades |
 | `src/generate.ts` | Randomizador de impurezas a partir de una semilla |
+| `src/rares.ts` | Hallazgos especiales: textos, técnica, fases y dónde se esconden |
+| `src/combo.ts` | Rachas de extracciones limpias y sus escalones |
+| `src/collection.ts` | Frascos y álbum |
 | `src/tools.ts` | Herramientas y técnicas (fuerza, tiempo, efecto del exceso) |
 | `src/game.ts` | Reglas: diagnóstico, preparación, agarre y daño. Sin DOM ni 3D |
 | `src/head.ts` | Relieve de la cabeza, compartido por malla, impurezas y puntero |
-| `src/scene/` | Escena 3D: piel, capas (espuma, polvo, crema), tapones, pelo y herramientas |
+| `src/scene/` | Escena 3D: piel, capas (espuma, polvo, crema), tapones, pelo, hallazgos y herramientas |
 | `src/overlay.ts` | Medidor de fuerza y diagnóstico |
 | `src/synth.ts`, `src/audio.ts` | Sonidos generados y cuándo suena cada uno |
-| `src/ui/`, `src/hub.css` | Sala, tienda y cobro. Reciben todo calculado: sin reglas del juego |
+| `src/ui/`, `src/hub.css` | Sala, tienda, colección, cobro y las piezas de la visita (frasco, racha y letrero). Reciben todo calculado: sin reglas del juego |
 | `src/contracts.ts` | Tipos que comparten reglas e interfaz |
 | `src/storage.ts` | Guardado de la visita en curso y del sonido |
 | `src/main.ts` | Entrada, pantallas y bucle |
 
-`/ui-demo.html` abre la sala, la tienda y el cobro con datos de mentira. Solo existe en desarrollo.
+`/ui-demo.html` abre la sala, la tienda, la colección, el cobro y las piezas de la visita con datos de mentira. Solo existe en desarrollo.
 
 ## Agregar un personaje
 
@@ -90,5 +110,7 @@ Pasarse de fuerza o afeitar a contrapelo irrita la piel y baja la calificación.
 3. **Los tests.** Agrega sus tipos y total a `PLAN` en `tests/generate.test.ts`.
 
 El retrato, la lista de impurezas, la bandeja y las herramientas que le faltan al jugador salen solos de ahí. `comesLast` deja a un cliente para el final: pide haber atendido antes a todos los que no lo tienen.
+
+Los hallazgos salen solos de los tipos que tenga el personaje. Para que siempre traiga la misma cantidad, agrégalo a `FIXED_AMOUNT` en `src/rares.ts`.
 
 Si cambias el generador o las cantidades de un personaje que ya existe, sube `GENERATOR_VERSION` para descartar visitas viejas incompatibles.

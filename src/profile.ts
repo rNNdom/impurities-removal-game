@@ -1,4 +1,5 @@
 import { CLIENTS } from './clients';
+import { newCollection, readCollection } from './collection';
 import type { Profile, Receipt } from './contracts';
 import { SHOP, STARTER_TOOLS } from './economy';
 import { TOOLS } from './tools';
@@ -17,6 +18,7 @@ export const newProfile = (): Profile => ({
   visits: {},
   veteran: false,
   receipts: [],
+  collection: newCollection(),
 });
 
 /** For whoever was already playing before the shop existed: they keep every tool they had, and nobody is off limits. */
@@ -26,9 +28,9 @@ const count = (v: unknown): v is number => Number.isSafeInteger(v) && (v as numb
 
 function readReceipt(saved: Receipt | null | undefined): Receipt | null {
   if (typeof saved?.visit !== 'string' || ![1, 2, 3].includes(saved.stars) || !count(saved.damage)) return null;
-  const { base, tip, total } = saved.payment ?? {};
+  const { base, tip, finds, combo, total } = saved.payment ?? {};
   if (![base, tip, total].every(count)) return null;
-  return { visit: saved.visit, stars: saved.stars, damage: saved.damage, payment: { base, tip, total } };
+  return { visit: saved.visit, stars: saved.stars, damage: saved.damage, payment: { base, tip, ...(count(finds) && { finds }), ...(count(combo) && { combo }), total } };
 }
 
 /** Whether something was stored, even if it can no longer be read. */
@@ -64,6 +66,8 @@ export function loadProfile(): Profile | null {
       visits,
       veteran: saved.veteran === true,
       receipts: Array.isArray(saved.receipts) ? saved.receipts.map(readReceipt).filter((r) => r !== null) : [],
+      // Profiles from before it existed start with an empty one
+      collection: readCollection(saved.collection),
     };
   } catch {
     return null;

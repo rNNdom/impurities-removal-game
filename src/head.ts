@@ -174,7 +174,18 @@ export const itemPosition = (c: Character, i: Item): Vec3 =>
 export const itemNormal = (c: Character, i: Item): Vec3 =>
   onEar(i) ? { x: 0, y: 0, z: 1 } : isEyeItem(i) ? surfaceNormal(c, i.x, i.y) : headNormal(c, i.x, i.y);
 
-/** Where a ray (in head space) meets the face or an ear, in plane coordinates. */
+/**
+ * Turn of the camera to look closely at an item, slightly from the side, so whatever comes out is seen in profile.
+ * Ears are looked at from the outside: from the other side the camera would end up inside the head.
+ */
+export function closeUpYaw(c: Character, i: Item): number {
+  if (onEar(i)) return i.x < ORIGIN.x ? -0.55 : 0.55;
+  const n = itemNormal(c, i);
+  const around = Math.atan2(n.x, n.z);
+  return clamp(around - Math.sign(around || 1) * 0.55, -1.1, 1.1);
+}
+
+/** Where a ray (in head space) meets the face or an ear, whichever comes first, in plane coordinates. */
 export function pickFace(c: Character, origin: Vec3, direction: Vec3): Point | null {
   if (direction.z >= -1e-4) return null;
   const at = (t: number) => ({
@@ -186,6 +197,10 @@ export function pickFace(c: Character, origin: Vec3, direction: Vec3): Point | n
     const p = at(t);
     return Math.abs(p.x - ORIGIN.x) < halfWidth(c, p.y) && p.y > c.relief.top && p.y < c.relief.bottom && p.z <= surfaceZ(c, p.x, p.y);
   };
+  // Seen from the side, the cheek is right behind the ear
+  const earT = (EAR_Z * UNIT - origin.z) / direction.z;
+  const p = at(earT);
+  const ear = c.ears.some((e) => ((p.x - e.x) / (e.rx + 22)) ** 2 + ((p.y - e.y) / (e.ry + 10)) ** 2 < 1) ? { x: p.x, y: p.y } : null;
   const enter = (420 * UNIT - origin.z) / direction.z;
   const leave = -origin.z / direction.z;
   const steps = 90;
@@ -201,11 +216,9 @@ export function pickFace(c: Character, origin: Vec3, direction: Vec3): Point | n
       if (inside(middle)) t = middle;
       else before = middle;
     }
-    const p = at(t);
-    return { x: p.x, y: p.y };
+    if (ear && earT < t) return ear;
+    const hit = at(t);
+    return { x: hit.x, y: hit.y };
   }
-  const ear = at((EAR_Z * UNIT - origin.z) / direction.z);
-  return c.ears.some((e) => ((ear.x - e.x) / (e.rx + 22)) ** 2 + ((ear.y - e.y) / (e.ry + 10)) ** 2 < 1)
-    ? { x: ear.x, y: ear.y }
-    : null;
+  return ear;
 }

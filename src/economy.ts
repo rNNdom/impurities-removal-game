@@ -1,7 +1,8 @@
 import { CLIENTS } from './clients';
 import type { Client, ClientId, Payment, Profile, ShopCard, ShopItem, Stars } from './contracts';
+import { tierOf } from './combo';
 import { toolById } from './tools';
-import type { GoalKind, ToolId } from './types';
+import type { GoalKind, Rare, ToolId } from './types';
 
 export const STARTER_TOOLS: ToolId[] = ['brush', 'gauze', 'tweezers', 'needle', 'fingers'];
 
@@ -32,12 +33,22 @@ export const SHOP: ShopItem[] = [
 
 const PAY_SHARE: Record<Stars, number> = { 1: 0.5, 2: 0.8, 3: 1 };
 const TIP_SHARE = 0.2;
+/** Coins for a special find. */
+export const bountyOf = ({ golden }: Rare): number => (golden ? 60 : 15);
+/** Share of the pay for each step reached by the longest run. */
+const COMBO_SHARE = 0.05;
 
-/** `damage` is how many times the skin was hurt: the tip is only for a visit without a single one. */
-export function payFor(client: Client, stars: Stars, damage: number): Payment {
+/**
+ * `damage` is how many times the skin was hurt: the tip is only for a visit without a single one.
+ * What the special finds and the longest run add does not depend on the stars.
+ */
+export function payFor(client: Client, stars: Stars, damage: number, extras?: { finds: Rare[]; bestCombo: number }): Payment {
   const base = Math.round(client.pay * PAY_SHARE[stars]);
   const tip = damage === 0 ? Math.round(client.pay * TIP_SHARE) : 0;
-  return { base, tip, total: base + tip };
+  if (!extras) return { base, tip, total: base + tip };
+  const finds = extras.finds.reduce((sum, rare) => sum + bountyOf(rare), 0);
+  const combo = Math.round(client.pay * COMBO_SHARE * tierOf(extras.bestCombo));
+  return { base, tip, finds, combo, total: base + tip + finds + combo };
 }
 
 /** `all` tools are needed together; from `any`, one is enough. */

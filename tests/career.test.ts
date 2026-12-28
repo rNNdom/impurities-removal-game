@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { canServe, characterOf, collect, endVisit, hubView, kindsOf, purchase, receiptOf, resumeCareer, settle, startVisit, syncProfile, type Career } from '../src/career';
+import { announce, canServe, characterOf, collect, endVisit, hubView, jarSoFar, kindsOf, purchase, receiptOf, resumeCareer, settle, startVisit, syncProfile, type Career } from '../src/career';
 import { DON_POPI } from '../src/character';
 import { clientById, CLIENTS } from '../src/clients';
 import type { ClientId, HubView, Profile } from '../src/contracts';
@@ -24,6 +24,9 @@ beforeEach(() => {
   });
 });
 
+/** Pay of a flawless visit to Nico, plus whatever the special finds add. */
+const bounty = (game: Game) => game.finds.reduce((sum, i) => sum + (i.rare!.golden ? 60 : 15), 0);
+const worth = (game: Game) => 72 + bounty(game);
 const careerWith = (profile: Profile, game: Game | null = null): Career => ({ profile, game, unsaved: false, visitUnsaved: false });
 const wipe = (game: Game, keep = 0) => game.items.filter((i) => i.kind !== 'browcore').slice(keep).forEach((i) => (i.hp = 0));
 const visited = (profile: Profile, ids: ClientId[]) =>
@@ -55,6 +58,49 @@ describe('the starter set', () => {
       const found = new Set(new Game(characterOf(client), 3).items.map((i) => i.kind).filter((k) => k !== 'browcore'));
       expect([...found].sort(), client.id).toEqual([...kinds].sort());
     }
+  });
+});
+
+describe('the collection during a visit', () => {
+  const nico = () => startVisit(newProfile(), 'nico');
+
+  it('shows what has come out so far without storing it, and counts it once after being paid', () => {
+    const game = nico();
+    const profile = { ...newProfile(), collection: { jar: { dust: 30 }, album: {}, bestCombo: 0 } };
+    const career = careerWith(profile, game);
+    expect(jarSoFar(career).fill).toBeCloseTo(30 / 300);
+    game.items.slice(0, 60).forEach((i) => (i.hp = 0));
+    expect(jarSoFar(career).fill).toBeCloseTo(90 / 300);
+    expect(career.profile.collection.jar).toEqual({ dust: 30 });
+
+    wipe(game);
+    const before = jarSoFar(career);
+    expect(before.fill).toBeCloseTo((30 + game.tally().total) / 300);
+    collect(career);
+    expect(jarSoFar(career)).toEqual(before);
+    collect(career);
+    expect(jarSoFar(career)).toEqual(before);
+    endVisit(career);
+    expect(jarSoFar(career)).toEqual(before);
+  });
+
+  it('tells first times and records apart, also within the same visit', () => {
+    const game = nico();
+    const [item] = game.finds;
+    const rare = { id: 'volcano' as const, golden: false, size: 90 };
+    item.rare = rare;
+    item.hp = 0;
+    const career = careerWith(newProfile(), game);
+    expect(announce(career, item)).toEqual({ rare, name: 'El Volcán', size: '9,0 mm', isNew: true, isRecord: false, coins: 15 });
+
+    career.profile.collection.album.volcano = { count: 1, golden: 0, record: 80 };
+    expect(announce(career, item)).toMatchObject({ isNew: false, isRecord: true });
+    career.profile.collection.album.volcano.record = 90;
+    expect(announce(career, item)).toMatchObject({ isNew: false, isRecord: false });
+
+    career.profile = newProfile();
+    game.items.push({ ...item, id: game.items.length, rare: { ...rare, golden: true, size: 95 } });
+    expect(announce(career, game.items.at(-1)!)).toMatchObject({ isNew: false, isRecord: true, coins: 60 });
   });
 });
 
@@ -91,12 +137,12 @@ describe('payment', () => {
     const game = startVisit(newProfile(), 'nico');
     wipe(game);
     const once = settle(newProfile(), game);
-    expect(once).toMatchObject({ coins: 72, visits: { nico: { count: 1, bestStars: 3 } } });
+    expect(once).toMatchObject({ coins: worth(game), visits: { nico: { count: 1, bestStars: 3 } } });
     expect(receiptOf(once, game)).toBeDefined();
     expect(settle(once, game)).toBe(once);
     // What happens to the skin afterwards no longer counts
     game.damage = 40;
-    expect(receiptOf(settle(once, game), game)).toMatchObject({ damage: 0, payment: { total: 72 } });
+    expect(receiptOf(settle(once, game), game)).toMatchObject({ damage: 0, payment: { total: worth(game) } });
   });
 
   it('does not pay for a visit that is not finished', () => {
@@ -108,11 +154,12 @@ describe('payment', () => {
 
   it('pays every new visit, also to the same client', () => {
     let profile = newProfile();
+    let coins = 0;
     for (let i = 1; i <= 3; i++) {
       const game = startVisit(profile, 'nico');
       wipe(game);
       profile = settle(profile, game);
-      expect(profile.coins).toBe(72 * i);
+      expect(profile.coins).toBe((coins += worth(game)));
     }
   });
 
@@ -123,7 +170,7 @@ describe('payment', () => {
     game.damage = 10;
     saveGame(game); // closed right after the last stroke, before anything was paid
     const first = resumeCareer();
-    expect(first.profile.coins).toBe(64);
+    expect(first.profile.coins).toBe(64 + bounty(game));
     expect(first.game?.finished).toBe(true);
     // Closed again, now with the result open
     for (let i = 0; i < 3; i++) expect(resumeCareer().profile).toEqual(first.profile);
@@ -139,7 +186,7 @@ describe('payment', () => {
     saveProfile(settle(newProfile(), game));
     const back = resumeCareer();
     expect(back.game).toBeNull();
-    expect(back.profile.coins).toBe(72);
+    expect(back.profile.coins).toBe(worth(game));
     expect(data.has(SAVE)).toBe(false);
   });
 });
@@ -162,20 +209,23 @@ describe('when the browser stops storing', () => {
     career.game = startVisit(career.profile, 'nico');
     block(true);
     wipe(career.game);
+    const coins = 20 + worth(career.game);
     collect(career);
-    expect(career.profile.coins).toBe(92);
+    const { collection } = career.profile;
+    expect(career.profile.coins).toBe(coins);
+    expect(collection.jar.pimple).toBeGreaterThan(0);
     expect(warned(career)).toBe(true);
     endVisit(career);
     syncProfile(career);
-    expect(career.profile.coins).toBe(92);
+    expect(career.profile.coins).toBe(coins);
     purchase(career, 'trimmer');
-    expect(career.profile).toMatchObject({ coins: 22 });
+    expect(career.profile).toMatchObject({ coins: coins - 70, collection });
     expect(career.profile.tools).toContain('trimmer');
 
     expect(loadProfile()!.coins).toBe(20);
     block(false);
     syncProfile(career);
-    expect(loadProfile()).toMatchObject({ coins: 22 });
+    expect(loadProfile()).toMatchObject({ coins: coins - 70, collection });
     expect(warned(career)).toBe(false);
   });
 
@@ -199,11 +249,15 @@ describe('two tabs', () => {
     endVisit(a);
     a.game = startVisit(a.profile, 'marta');
     finish(a);
-    expect(a.profile.coins).toBe(168);
+    const coins = worth(nico) + 96 + bounty(a.game);
+    const { collection } = a.profile;
+    expect(a.profile.coins).toBe(coins);
     finish(b);
-    expect(b.profile.coins).toBe(168);
+    expect(b.profile.coins).toBe(coins);
     expect(b.profile.visits.nico!.count).toBe(1);
-    expect(receiptOf(b.profile, b.game!)!.payment.total).toBe(72);
+    expect(b.profile.collection).toEqual(collection);
+    expect(collection.jar.pimple).toBe(nico.tally('pimple').total);
+    expect(receiptOf(b.profile, b.game!)!.payment.total).toBe(worth(nico));
   });
 
   it('do not delete the visit of each other', () => {
@@ -228,14 +282,16 @@ describe('two tabs', () => {
 
   it('remember only a handful of receipts', () => {
     let profile = newProfile();
+    let coins = 0;
     for (let i = 0; i < 25; i++) {
       const game = startVisit(profile, 'nico');
       wipe(game);
+      coins += worth(game);
       profile = settle(profile, game);
     }
     expect(profile.receipts).toHaveLength(20);
     saveProfile(profile);
-    expect(loadProfile()).toMatchObject({ coins: 25 * 72, receipts: profile.receipts });
+    expect(loadProfile()).toMatchObject({ coins, receipts: profile.receipts, collection: profile.collection });
   });
 });
 
@@ -243,6 +299,9 @@ describe('coming back', () => {
   /** Exactly what the game stored before there were profiles. */
   const oldSave = (game: Game) => {
     saveGame(game);
+    const { combo, ...rest } = JSON.parse(data.get(SAVE)!);
+    expect(combo).toEqual({ count: 0, best: 0 });
+    data.set(SAVE, JSON.stringify(rest));
     expect(Object.keys(JSON.parse(data.get(SAVE)!)).sort()).toEqual(['character', 'damage', 'hp', 'open', 'prep', 'seed', 'sores', 'version']);
   };
 
@@ -257,7 +316,7 @@ describe('coming back', () => {
   });
 
   it('keeps every tool and the visit of whoever was already playing', () => {
-    const old = new Game(DON_POPI, 123);
+    const old = new Game(DON_POPI, 123, undefined, undefined, false);
     wipe(old, 200);
     oldSave(old);
     const { profile, game } = resumeCareer();
@@ -270,7 +329,7 @@ describe('coming back', () => {
   });
 
   it('pays an old visit that was finished already', () => {
-    const old = new Game(DON_POPI, 123);
+    const old = new Game(DON_POPI, 123, undefined, undefined, false);
     wipe(old);
     old.damage = 7;
     oldSave(old);

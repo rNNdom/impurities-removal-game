@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { characterOf } from '../src/career';
 import { CLIENTS } from '../src/clients';
+import { collectionView, collectItems, JAR_KINDS } from '../src/collection';
 import type { ClientId, Profile, Stars } from '../src/contracts';
-import { buy, itemState, missingTools, payFor, recordVisit, SHOP, STARTER_TOOLS } from '../src/economy';
+import { buy, clientsBefore, itemState, missingTools, payFor, recordVisit, SHOP, STARTER_TOOLS } from '../src/economy';
 import { newProfile } from '../src/profile';
+import { generateRares } from '../src/rares';
 import { createRng } from '../src/rng';
 import { GOALS, TOOLS } from '../src/tools';
-import type { GoalKind } from '../src/types';
+import type { GoalKind, Item, Rare } from '../src/types';
 
 const client = (id: ClientId) => CLIENTS.find((c) => c.id === id)!;
 const item = (id: string) => SHOP.find((i) => i.id === id)!;
@@ -34,6 +37,20 @@ describe('payment', () => {
   it('adds a tip only when the skin was never hurt', () => {
     expect(payFor(client('don-popi'), 3, 0)).toEqual({ base: 450, tip: 90, total: 540 });
     expect(payFor(client('don-popi'), 3, 1).tip).toBe(0);
+  });
+
+  it('adds 15 for each find, 60 when golden, whatever the stars', () => {
+    const plain: Rare = { id: 'giant', golden: false, size: 100 };
+    const golden: Rare = { ...plain, golden: true };
+    expect(payFor(client('nico'), 1, 30, { finds: [plain, golden], bestCombo: 0 })).toEqual({ base: 30, tip: 0, finds: 75, combo: 0, total: 105 });
+    expect(payFor(client('nico'), 3, 0, { finds: [], bestCombo: 0 })).toEqual({ base: 60, tip: 12, finds: 0, combo: 0, total: 72 });
+  });
+
+  it('adds 5% of the full pay for each step of the longest run', () => {
+    const combo = (id: ClientId, bestCombo: number) => payFor(client(id), 1, 30, { finds: [], bestCombo }).combo;
+    expect([4, 5, 12, 25, 45, 70, 500].map((n) => combo('nico', n))).toEqual([0, 3, 6, 9, 12, 15, 15]);
+    expect(combo('don-popi', 70)).toBe(113);
+    expect(combo('anselmo', 5)).toBe(7);
   });
 });
 
@@ -136,6 +153,64 @@ describe('progression', () => {
     const best = average(() => [3, 0]);
     expect(best).toBeLessThan(mixed);
     expect(mixed).toBeLessThan(worst);
+  });
+});
+
+describe('pace of stage 2', () => {
+  /** What can be taken out one by one and counts for a run. */
+  const RUN_KINDS: GoalKind[] = ['blackhead', 'pimple', 'ingrown', 'brow', 'nose', 'ear'];
+  const middle = (id: ClientId, kinds: GoalKind[]) =>
+    kinds.reduce((sum, kind) => sum + Math.round(characterOf(client(id)).amounts[kind].reduce((a, b) => a + b) / 2), 0);
+
+  /** Longest stretch without a slip when `slips` of them fall anywhere among `length` extractions. */
+  function longestRun(rng: () => number, length: number, slips: number): number {
+    const cuts = [0, ...Array.from({ length: slips }, () => Math.floor(rng() * length)), length].sort((a, b) => a - b);
+    return Math.max(...cuts.slice(1).map((c, i) => c - cuts[i]));
+  }
+
+  /** Average player: a fifth of visits flawless, most of the rest with a few slips. */
+  const rate = (roll: number): [Stars, number] => (roll < 0.2 ? [3, 0] : roll < 0.5 ? [3, 3] : roll < 0.85 ? [2, 12] : [1, 30]);
+
+  function career(seed: number, extras: boolean) {
+    const rng = createRng(seed);
+    const pick = <T>(list: T[]) => list[Math.floor(rng() * list.length)];
+    let profile = newProfile();
+    const at = { shop: 0, jar: 0, album: 0, golden: 0 };
+    for (let visit = 1; Object.values(at).some((v) => !v); visit++) {
+      expect(visit).toBeLessThan(2000);
+      const next = pick(CLIENTS.filter((c) => !clientsBefore(profile, c).length && !missingTools(KINDS[c.id], profile.tools).length));
+      const [stars, damage] = rate(rng());
+      const finds = generateRares(characterOf(next), Math.floor(rng() * 2 ** 32), []).map((i): Item => ({ ...i, hp: 0 }));
+      const bestCombo = longestRun(rng, middle(next.id, RUN_KINDS), damage);
+      const pay = payFor(next, stars, damage, extras ? { finds: finds.map((i) => i.rare!), bestCombo } : undefined);
+      profile = recordVisit(profile, next.id, stars, pay);
+      profile.collection = collectItems(profile.collection, finds, bestCombo);
+      const rest = JAR_KINDS.reduce((sum, kind) => sum + middle(next.id, [kind]), 0);
+      profile.collection.jar.dust = (profile.collection.jar.dust ?? 0) + rest;
+      for (;;) {
+        const options = SHOP.filter((i) => itemState(profile, i) === 'available');
+        if (!options.length) break;
+        profile = buy(profile, pick(options).id)!;
+      }
+      const view = collectionView(profile.collection);
+      if (SHOP.every((i) => itemState(profile, i) === 'owned')) at.shop ||= visit;
+      if (view.jars.length > 1) at.jar ||= visit;
+      if (view.album.every((a) => a.found)) at.album ||= visit;
+      if (view.album.some((a) => a.golden)) at.golden ||= visit;
+    }
+    return at;
+  }
+
+  it('fills the shop a bit sooner, and the shelf and the album along the way', () => {
+    const runs = Array.from({ length: 400 }, (_, seed) => career(seed, true));
+    const plain = Array.from({ length: 400 }, (_, seed) => career(seed, false));
+    const average = (list: typeof runs, key: keyof (typeof runs)[0]) => list.reduce((sum, r) => sum + r[key], 0) / list.length;
+    const [before, now] = [average(plain, 'shop'), average(runs, 'shop')];
+    expect(now).toBeLessThan(before);
+    expect(now).toBeGreaterThan(before * 0.7);
+    expect(average(runs, 'jar')).toBeLessThan(3);
+    expect(average(runs, 'album')).toBeLessThan(20);
+    expect(average(runs, 'golden')).toBeLessThan(20);
   });
 });
 

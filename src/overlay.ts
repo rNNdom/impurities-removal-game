@@ -5,6 +5,8 @@ export interface Gauge {
   force: number;
   band: [number, number];
   progress: number;
+  /** Stops the progress is split into, for special finds. */
+  parts?: number;
   label: string;
   tone: 'low' | 'good' | 'high' | 'stuck';
 }
@@ -128,7 +130,15 @@ export class Overlay {
     arc(angle(g.band[1]), START + SWEEP, radius, 8, 'rgba(255,90,69,0.6)');
     arc(angle(g.band[0]), angle(g.band[1]), radius, 8, '#4fd08a');
     ctx.lineCap = 'round';
-    if (g.progress > 0) arc(START, START + SWEEP * Math.min(1, g.progress), radius + 12, 4, '#ffffff');
+    const parts = g.parts ?? 1;
+    const gap = parts > 1 ? 0.05 : 0;
+    ctx.lineCap = parts > 1 ? 'butt' : 'round';
+    for (let i = 0; i < parts; i++) {
+      const [from, to] = [START + (SWEEP * i) / parts + gap, START + (SWEEP * (i + 1)) / parts - gap];
+      if (parts > 1) arc(from, to, radius + 13, 5, 'rgba(12,42,35,0.6)');
+      const within = Math.min(1, g.progress * parts - i);
+      if (within > 0) arc(from, from + (to - from) * within, radius + (parts > 1 ? 13 : 12), parts > 1 ? 5 : 4, '#ffffff');
+    }
 
     const a = angle(g.force);
     ctx.beginPath();

@@ -1,6 +1,6 @@
 import { characterById } from './character';
 import type { UpgradeId } from './contracts';
-import { Game, type Snapshot } from './game';
+import { Game, type FindState, type Snapshot } from './game';
 import { GENERATOR_VERSION } from './generate';
 
 const SAVE_KEY = 'popina:save';
@@ -25,6 +25,17 @@ export function saveGame(game: Game): boolean {
 
 const numbers = (v: unknown): v is number[] => Array.isArray(v) && v.every(Number.isFinite);
 
+/** Drops what cannot be read of the newer parts: not worth losing the visit over. Those absent stay absent. */
+function readExtras({ finds, combo }: Save): Pick<Snapshot, 'finds' | 'combo'> {
+  const known = (f: FindState | null) => (f && Number.isFinite(f.hp) ? { id: f.id, hp: f.hp, open: f.open === true } : { id: f?.id, hp: 1, open: false });
+  const count = (v: unknown) => (Number.isSafeInteger(v) && (v as number) > 0 ? (v as number) : 0);
+  return {
+    // An unreadable list still says that there were finds: they start over
+    finds: finds === undefined ? undefined : Array.isArray(finds) ? (finds.map(known) as FindState[]) : [],
+    combo: { count: count(combo?.count), best: count(combo?.best) },
+  };
+}
+
 export function loadGame(upgrades?: ReadonlySet<UpgradeId>): Game | null {
   try {
     const save = JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null') as Save | null;
@@ -32,7 +43,7 @@ export function loadGame(upgrades?: ReadonlySet<UpgradeId>): Game | null {
     if (![save.hp, save.prep, save.open].every(numbers) || !Number.isFinite(save.damage)) return null;
     if (!Array.isArray(save.sores) || !save.sores.every((s) => numbers([s.x, s.y, s.level]))) return null;
     const character = characterById(save.character);
-    return character ? new Game(character, save.seed, save, upgrades) : null;
+    return character ? new Game(character, save.seed, { ...save, ...readExtras(save) }, upgrades) : null;
   } catch {
     return null;
   }

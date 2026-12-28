@@ -3,19 +3,24 @@ import '@fontsource-variable/rubik';
 import './style.css';
 import './hub.css';
 import { Sound } from './audio';
-import { canServe, characterOf, clientOf, collect, endVisit, hubView, kindsOf, purchase, receiptOf, resumeCareer, startVisit, syncProfile } from './career';
+import { announce, canServe, characterOf, clientOf, collect, endVisit, hubView, jarSoFar, kindsOf, purchase, receiptOf, resumeCareer, startVisit, syncProfile } from './career';
 import { clientById, CLIENTS } from './clients';
-import type { ClientId, Stars } from './contracts';
-import { anchor, diagnose, Game, Grip, isHair, suction, type Problem } from './game';
+import type { Client, ClientId, Stars } from './contracts';
+import { anchor, diagnose, Game, Grip, hitDistance, isHair, LET_GO, suction, type Problem } from './game';
 import { clamp, distance } from './geometry';
 import { Overlay, type Gauge } from './overlay';
+import { phaseOf } from './rares';
 import { Stage } from './scene/stage';
 import { isUnderStrip } from './strip';
 import { loadSound, saveGame, saveSound } from './storage';
 import { GOALS, labelOf, TOOLS, toolById, type Tool } from './tools';
-import type { GoalKind, Item, Point, ToolId } from './types';
+import type { GoalKind, Item, Point, Rare, ToolId } from './types';
 import { createCoinBadge } from './ui/coins';
+import { createComboMeter } from './ui/combo-meter';
+import { h } from './ui/dom';
+import { createFindCard } from './ui/find-card';
 import { createHub } from './ui/hub';
+import { createJarWidget } from './ui/jar-widget';
 import { createPayment } from './ui/payment';
 import { joinOptions } from './ui/text';
 
@@ -28,10 +33,19 @@ const STRIP_DRY_SECONDS = 2.2;
 /** Peeling faster than this hurts. */
 const STRIP_MIN_SECONDS = 0.45;
 
+/** Drawn once at this size, for the album and for the sign of the visit. */
+const PICTURE_SIZE = 320;
+
 const career = resumeCareer();
 /** The face on the chair. Between visits it is only a stand-in: `career.game` tells whether there is a visit. */
-let game = career.game ?? new Game(characterOf(CLIENTS[0]), PORTRAIT_SEED);
+let game = career.game ?? sampleOf(CLIENTS[0]);
 let tool: Tool = TOOLS[0];
+
+/** The usual face of a client, for the lobby: nothing special hides in it. */
+function sampleOf(client: Client): Game {
+  return new Game(characterOf(client), PORTRAIT_SEED, undefined, undefined, false);
+}
+
 const sound = new Sound();
 sound.enabled = loadSound();
 
@@ -42,6 +56,8 @@ let inLobby = true;
 /** Until the scene is ready, remembers who was chosen. */
 let requested: ClientId | null = null;
 let serve = (id: ClientId): void => void (requested = id);
+/** Null until it is drawn, which happens soon after: the album is told once it is there. */
+let pictureOf = (_: Rare): HTMLCanvasElement | null => null;
 
 const hub = createHub(document.body, {
   onServe: (id) => serve(id),
@@ -50,7 +66,7 @@ const hub = createHub(document.body, {
     refreshLobby();
   },
   onSound: () => toggleSound(),
-}, (id) => icons.get(id) ?? null);
+}, (id) => icons.get(id) ?? null, (rare) => pictureOf(rare));
 const lobbyView = () => hubView(career, portraits, sound.enabled);
 const refreshLobby = () => hub.update(lobbyView());
 
@@ -74,6 +90,37 @@ function createStage(): Stage {
   }
 }
 const stage = createStage();
+
+// --- Pictures of the special finds ------------------------------------------
+const pictures = new Map<string, HTMLCanvasElement>();
+const wantedPictures = new Map<string, Rare>();
+let picturing = false;
+const pictureKey = ({ id, golden }: Rare) => `${id}:${golden}`;
+
+pictureOf = (rare) => {
+  const key = pictureKey(rare);
+  const picture = pictures.get(key);
+  if (picture) return picture;
+  wantedPictures.set(key, rare);
+  if (!picturing) void drawPictures();
+  return null;
+};
+
+/** One at a time, letting the page breathe in between, and never in the middle of a visit. */
+async function drawPictures(): Promise<void> {
+  picturing = true;
+  for (;;) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const [next] = wantedPictures;
+    if (!next || !inLobby) break;
+    const [key, rare] = next;
+    wantedPictures.delete(key);
+    pictures.set(key, stage.findImage(rare, PICTURE_SIZE));
+    refreshLobby();
+  }
+  wantedPictures.clear(); // whoever still needs one asks again
+  picturing = false;
+}
 
 // --- Saving ----------------------------------------------------------------
 const saveButton = $('save');
@@ -100,8 +147,9 @@ function toast(text: string): void {
   toastElement.textContent = text;
   toastElement.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => toastElement.classList.remove('show'), 2800);
+  toastTimer = window.setTimeout(hideToast, 2800);
 }
+const hideToast = () => toastElement.classList.remove('show');
 
 const PROBLEMS: Record<Problem, string> = {
   dry: 'Está seco.',
@@ -172,6 +220,14 @@ function updatePanel(): void {
   }
   showStars($('stars'));
 }
+
+// --- Pieces of the visit over the face ---------------------------------------
+const hud = h('div', { class: 'visit-hud' });
+$('stage').append(hud);
+const jarWidget = createJarWidget(hud);
+const comboMeter = createComboMeter(hud);
+const findCard = createFindCard(hud, (rare) => pictures.get(pictureKey(rare)) ?? null);
+jarWidget.element.addEventListener('jar:full', () => sound.jarFull());
 
 // --- Tools -----------------------------------------------------------------
 const toolButtons = new Map<ToolId, HTMLButtonElement>();
@@ -343,6 +399,7 @@ function press(screen: Point): void {
   pressedAt = screen;
   problemShown = '';
   stage.dismissStrip();
+  stage.dismissFind();
   if (strip && p && distance(strip.at, p) < 95) {
     if (strip.dry < 1) toast('Espera a que la tira se seque.');
     else {
@@ -388,6 +445,7 @@ function startGrip(p: Point): void {
   grip = next;
   gripSeconds = 0;
   mode = 'grip';
+  hideToast(); // the gauge does the talking now, and on short screens they overlap
   // Only from afar. Once zoomed in, the camera belongs to the player.
   if (!stage.closeUp) stage.focus(item);
 }
@@ -552,7 +610,7 @@ $('zoom-home').addEventListener('click', () => {
 function slideVacuum(): void {
   const p = cursor && stage.pick(cursor);
   if (!p) return;
-  if (grip && distance(p, grip.item) > reach() * 2) {
+  if (grip && hitDistance(grip.item, p, p) > reach() * 2) {
     sound.strain(null);
     grip = null;
     stage.setGrip(null);
@@ -605,6 +663,7 @@ function updateGrip(dt: number): Gauge | null {
   if (event === 'hurt') gripMessage = { text: '¡Muy fuerte!', until: clock + 0.9 };
   sound.strain(event === 'moving' && !isHair(item.kind) ? item : null, grip.progress);
   if (event === 'moving') saveSoon();
+  const { phase, waiting } = grip;
   stage.setGrip({ item, tool: tool.id, force, progress: grip.progress, drag, companions: grip.companions });
 
   const [low, high] = grip.band;
@@ -620,8 +679,18 @@ function updateGrip(dt: number): Gauge | null {
     tone = 'stuck';
     label = examine(item).advice;
   }
+  let band: Gauge['band'] = [low, high];
+  if (waiting === 'rest') {
+    tone = 'good';
+    label = 'Viene otro tramo…';
+  } else if (waiting === 'release') {
+    // The green part moves to where the hand has to go
+    band = [0, LET_GO];
+    tone = 'stuck';
+    label = '¡Suelta y vuelve a apretar!';
+  }
   if (gripMessage && gripMessage.until > clock) label = gripMessage.text;
-  return { at: stage.project(item), force, band: [low, high], progress: grip.progress, label, tone };
+  return { at: stage.project(item), force, band, progress: grip.progress, parts: phase?.count, label, tone };
 }
 
 /** What the player has for the blackheads a strip leaves behind. */
@@ -650,8 +719,9 @@ function updateStrip(dt: number): void {
   release();
   sound.rip();
   stage.releaseStrip();
-  if (seconds < STRIP_MIN_SECONDS) {
-    game.hurt(at);
+  const tooFast = seconds < STRIP_MIN_SECONDS;
+  game.endStrip(at, tooFast);
+  if (tooFast) {
     toast('¡Ay! Despégala más despacio.');
   } else
     toast(
@@ -752,6 +822,8 @@ const payment = createPayment($('payment'));
 /** Who is waiting for the player to confirm dropping the current visit. */
 let wanted: ClientId | null = null;
 let finishTimer = 0;
+/** Everything is clean and paid for, but the result is not on screen yet. */
+let finishing = false;
 
 function attach(): void {
   const { name } = game.character;
@@ -761,13 +833,28 @@ function attach(): void {
   game.onClean = (item, usedTool) => {
     stage.cleaned(item, usedTool);
     sound.cleaned(item, usedTool);
-    if (!game.finished && game.items.every((i) => i.kind !== item.kind || i.hp <= 0)) sound.goal();
+    if (item.rare) {
+      sound.found(item.rare);
+      findCard.show(announce(career, item));
+    } else if (!game.finished && game.items.every((i) => i.kind !== item.kind || i.hp <= 0)) sound.goal();
+    if (item.kind !== 'browcore' && item.kind !== 'hydration') jarWidget.update(jarSoFar(career), item.kind);
     panelDirty = true;
     if (!celebrated && game.finished) {
       celebrated = true;
       // Once the stroke that did it is over, which may still hurt the skin
       queueMicrotask(finish);
     }
+  };
+  game.onPhase = (item, phase) => {
+    const { count } = phaseOf(item)!;
+    sound.phase(item.rare!, phase + 1, count);
+    navigator.vibrate?.(16);
+    // Not in the middle of the stroke: what is being cleaned is still halfway
+    queueMicrotask(saveNow);
+  };
+  game.onCombo = (combo) => {
+    comboMeter.update(combo);
+    sound.combo(combo);
   };
   game.onHurt = (at) => {
     stage.hurt(at);
@@ -783,12 +870,14 @@ function attach(): void {
 function letGo(): void {
   cancelWaitingTouch();
   release();
+  if (strip) game.endStrip(strip.at, false); // what it already took out still counts
   strip = null;
   highlight = null;
   heldKeys.clear();
   touches.clear();
   cursor = null;
   stage.pointer = null;
+  findCard.clear();
 }
 
 /** Sits down with the current visit, new or already started. */
@@ -802,6 +891,9 @@ function enterGame(): void {
   const first = GOALS.map(({ kind }) => game.items.find((i) => i.kind === kind && i.hp > 0)).find((i) => !!i);
   selectTool(first ? examine(first).tool : career.profile.tools[0]);
   badge.set(career.profile.coins);
+  jarWidget.update(jarSoFar(career));
+  comboMeter.update(game.combo, true);
+  sound.combo(game.combo, true);
   resize();
   updatePanel();
   countedFrames = slowFrames = 0;
@@ -823,7 +915,7 @@ function openLobby(): void {
 }
 
 function beginVisit(id: ClientId): void {
-  clearTimeout(finishTimer);
+  stopFinishing();
   syncProfile(career);
   if (!canServe(career.profile, clientById(id))) return refreshLobby();
   game = career.game = startVisit(career.profile, id);
@@ -833,7 +925,7 @@ function beginVisit(id: ClientId): void {
 }
 
 function closeVisit(): void {
-  clearTimeout(finishTimer);
+  stopFinishing();
   clearTimeout(saveTimer);
   saveTimer = 0;
   endVisit(career);
@@ -869,18 +961,33 @@ confirmDialog.addEventListener('close', () => {
 function finish(): void {
   saveNow();
   collect(career);
+  finishing = true;
+  // A special find that comes out last has its moment first
+  if (!stage.showingFind) celebrate();
+}
+stage.onFindGone = () => {
+  if (finishing && !finishTimer && !stage.showingFind) celebrate();
+};
+
+function celebrate(): void {
   sound.fanfare();
   stage.home();
   stage.celebrate();
   finishTimer = window.setTimeout(showFinish, 2000);
 }
 
+function stopFinishing(): void {
+  clearTimeout(finishTimer);
+  finishTimer = 0;
+  finishing = false;
+}
+
 const RESULTS: Record<Stars, string> = { 3: '¡Piel impecable!', 2: '¡Buen trabajo!', 1: 'Cara limpia, piel resentida' };
 
 function showFinish(): void {
-  clearTimeout(finishTimer);
-  finishTimer = 0;
+  stopFinishing();
   release();
+  findCard.clear();
   const receipt = receiptOf(career.profile, game)!;
   const { coins } = career.profile;
   const client = clientOf(game);
@@ -893,7 +1000,7 @@ function showFinish(): void {
     (shaved ? ' Las cejas ya volverán a crecer.' : '');
   showStars($('finish-stars'), receipt.stars);
   stage.portraits([
-    { game: new Game(game.character, game.seed), canvas: $<HTMLCanvasElement>('before') },
+    { game: game.untouched(), canvas: $<HTMLCanvasElement>('before') },
     { game, canvas: $<HTMLCanvasElement>('after') },
   ]);
   resize();
@@ -915,7 +1022,7 @@ finishDialog.addEventListener('close', () => {
 });
 
 $('lobby').addEventListener('click', () => {
-  if (finishTimer) return showFinish(); // still celebrating
+  if (finishing) return showFinish(); // still celebrating
   if (game.finished) closeVisit();
   openLobby();
 });
@@ -930,7 +1037,7 @@ async function drawPortraits(): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 60));
     if (!inLobby || document.querySelector('dialog[open]')) break;
     const face = Object.assign(document.createElement('canvas'), { width: 340, height: 408 });
-    stage.portraits([{ game: new Game(characterOf(client), PORTRAIT_SEED), canvas: face }], { keepFace: false }); // sitting down loads the visit again
+    stage.portraits([{ game: sampleOf(client), canvas: face }], { keepFace: false }); // sitting down loads the visit again
     portraits.set(client.id, face.toDataURL('image/webp', 0.9));
     refreshLobby();
   }

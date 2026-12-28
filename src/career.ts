@@ -1,13 +1,15 @@
 import { characterById, type Character } from './character';
 import { clientById, CLIENTS } from './clients';
-import type { Client, ClientId, HubView, Profile, Receipt, UpgradeId } from './contracts';
-import { articlesFor, buy, clientsBefore, itemState, missingTools, payFor, recordVisit, SHOP } from './economy';
+import { collectionView, collectItems } from './collection';
+import type { Client, ClientId, Collection, HubView, JarView, Profile, Receipt, UpgradeId } from './contracts';
+import { articlesFor, bountyOf, buy, clientsBefore, itemState, missingTools, payFor, recordVisit, SHOP } from './economy';
 import { Game } from './game';
 import { hasProfile, loadProfile, newProfile, saveProfile, veteranProfile } from './profile';
+import { formatSize, rareById } from './rares';
 import { randomSeed } from './rng';
 import { clearSave, hasSave, loadGame } from './storage';
 import { GOALS } from './tools';
-import type { GoalKind } from './types';
+import type { GoalKind, Item, Rare } from './types';
 
 /** What the player owns and the visit they have halfway, if any. */
 export interface Career {
@@ -35,16 +37,37 @@ export const receiptOf = (profile: Profile, game: Game): Receipt | undefined =>
   profile.receipts.find((r) => r.visit === visitId(game));
 
 /**
- * The profile once a finished visit is paid for. The coins and the receipt live in the same record,
- * so however many times this runs, and wherever the page was closed, a visit pays once.
+ * The profile once a finished visit is paid for. The coins, the collection and the receipt live in the same record,
+ * so however many times this runs, and wherever the page was closed, a visit counts once.
  */
 export function settle(profile: Profile, game: Game): Profile {
   if (!game.finished || receiptOf(profile, game)) return profile;
   const client = clientOf(game);
   const { stars, damage } = game;
-  const payment = payFor(client, stars, damage);
+  const bestCombo = game.combo.best;
+  const payment = payFor(client, stars, damage, { finds: game.finds.map((i) => i.rare!), bestCombo });
   const receipt = { visit: visitId(game), stars, damage, payment };
-  return { ...recordVisit(profile, client.id, stars, payment), receipts: [receipt, ...profile.receipts].slice(0, RECEIPTS_KEPT) };
+  return {
+    ...recordVisit(profile, client.id, stars, payment),
+    receipts: [receipt, ...profile.receipts].slice(0, RECEIPTS_KEPT),
+    collection: collectItems(profile.collection, game.items, bestCombo),
+  };
+}
+
+/** The collection with whatever the visit in progress adds, for show: it is only stored on being paid. */
+function collectionSoFar({ profile, game }: Career, items = game?.items ?? []): Collection {
+  if (!game || receiptOf(profile, game)) return profile.collection;
+  return collectItems(profile.collection, items, game.combo.best);
+}
+
+/** The jar being filled, counting this visit. */
+export const jarSoFar = (career: Career): JarView => collectionView(collectionSoFar(career)).jars.at(-1)!;
+
+/** What there is to tell about a special find that has just come out. */
+export function announce(career: Career, item: Item): { rare: Rare; name: string; size: string; isNew: boolean; isRecord: boolean; coins: number } {
+  const rare = item.rare!;
+  const before = collectionSoFar(career, career.game?.items.filter((i) => i !== item)).album[rare.id];
+  return { rare, name: rareById(rare.id).name, size: formatSize(rare.size), isNew: !before, isRecord: !!before && rare.size > before.record, coins: bountyOf(rare) };
 }
 
 function store(career: Career, profile: Profile): void {
@@ -122,6 +145,7 @@ export function hubView({ profile, game, unsaved, visitUnsaved }: Career, portra
   return {
     coins: profile.coins,
     sound,
+    collection: collectionView(profile.collection),
     unsaved: unsaved || visitUnsaved,
     clients: CLIENTS.map((client) => {
       const { id, name, title, story, request, pay } = client;

@@ -11,30 +11,34 @@ export const noise = (seed: number, n: number) => {
 };
 
 /** Smooth 1D noise along a strand. */
-const ripple = (seed: number, t: number) => {
+export const ripple = (seed: number, t: number) => {
   const i = Math.floor(t);
   const f = t - i;
   return lerp(noise(seed, i), noise(seed, i + 1), f * f * (3 - 2 * f));
 };
 
 export type Shape = (t: number, position: THREE.Vector3, color: THREE.Color) => number;
+/** Unevenness around the tube: scales the radius at t for a side given in [0, 1). */
+export type Relief = (t: number, side: number) => number;
 
 /** A soft tube rebuilt on the CPU: used for whatever is being pulled or squeezed out. */
 export class Strand {
   readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhysicalMaterial>;
-  private readonly position = new THREE.BufferAttribute(new Float32Array((RINGS + 2) * SIDES * 3), 3);
-  private readonly color = new THREE.BufferAttribute(new Float32Array((RINGS + 2) * SIDES * 3), 3);
+  private readonly position: THREE.BufferAttribute;
+  private readonly color: THREE.BufferAttribute;
 
-  constructor(roughness = 0.35) {
+  constructor(roughness = 0.35, readonly rings = RINGS, private readonly sides = SIDES) {
+    this.position = new THREE.BufferAttribute(new Float32Array((rings + 2) * sides * 3), 3);
+    this.color = new THREE.BufferAttribute(new Float32Array((rings + 2) * sides * 3), 3);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', this.position);
     geometry.setAttribute('color', this.color);
     const index: number[] = [];
-    for (let ring = 0; ring <= RINGS; ring++)
-      for (let s = 0; s < SIDES; s++) {
-        const a = ring * SIDES + s;
-        const b = ring * SIDES + ((s + 1) % SIDES);
-        index.push(a, b, a + SIDES, b, b + SIDES, a + SIDES);
+    for (let ring = 0; ring <= rings; ring++)
+      for (let s = 0; s < sides; s++) {
+        const a = ring * sides + s;
+        const b = ring * sides + ((s + 1) % sides);
+        index.push(a, b, a + sides, b, b + sides, a + sides);
       }
     geometry.setIndex(index);
     this.mesh = new THREE.Mesh(
@@ -46,24 +50,25 @@ export class Strand {
   }
 
   /** `shape` gives centre, colour and (as return value) radius for t from root (0) to tip (1). */
-  update(shape: Shape): void {
+  update(shape: Shape, relief?: Relief): void {
+    const { rings, sides } = this;
     const centers: THREE.Vector3[] = [];
     const radii: number[] = [];
     const colors: THREE.Color[] = [];
-    for (let i = 0; i <= RINGS; i++) {
+    for (let i = 0; i <= rings; i++) {
       const center = new THREE.Vector3();
       const color = new THREE.Color();
-      radii.push(shape(i / RINGS, center, color));
+      radii.push(shape(i / rings, center, color));
       centers.push(center);
       colors.push(color);
     }
     const tangent = new THREE.Vector3();
     const u = new THREE.Vector3(0.31, 0.17, 0.93);
     const v = new THREE.Vector3();
-    for (let ring = 0; ring <= RINGS + 1; ring++) {
-      const i = Math.min(ring, RINGS);
-      if (ring <= RINGS) {
-        tangent.subVectors(centers[Math.min(i + 1, RINGS)], centers[Math.max(i - 1, 0)]);
+    for (let ring = 0; ring <= rings + 1; ring++) {
+      const i = Math.min(ring, rings);
+      if (ring <= rings) {
+        tangent.subVectors(centers[Math.min(i + 1, rings)], centers[Math.max(i - 1, 0)]);
         if (tangent.lengthSq() < 1e-12) tangent.set(0, 0, 1);
         tangent.normalize();
         // Parallel transport keeps the tube from twisting.
@@ -72,12 +77,13 @@ export class Strand {
         u.normalize();
         v.crossVectors(tangent, u);
       }
-      const radius = ring > RINGS ? 0 : radii[i]; // last ring closes the tip
+      const radius = ring > rings ? 0 : radii[i]; // last ring closes the tip
       const c = centers[i];
-      for (let s = 0; s < SIDES; s++) {
-        const a = (s / SIDES) * Math.PI * 2;
-        const k = ring * SIDES + s;
-        const [cos, sin] = [Math.cos(a) * radius, Math.sin(a) * radius];
+      for (let s = 0; s < sides; s++) {
+        const a = (s / sides) * Math.PI * 2;
+        const k = ring * sides + s;
+        const bulge = relief ? radius * relief(i / rings, s / sides) : radius;
+        const [cos, sin] = [Math.cos(a) * bulge, Math.sin(a) * bulge];
         this.position.setXYZ(k, c.x + u.x * cos + v.x * sin, c.y + u.y * cos + v.y * sin, c.z + u.z * cos + v.z * sin);
         this.color.setXYZ(k, colors[i].r, colors[i].g, colors[i].b);
       }
@@ -93,10 +99,10 @@ export class Strand {
   }
 }
 
-const OXIDISED = new THREE.Color('#3b271b');
-const AMBER = new THREE.Color('#a97a3c');
-const SEBUM = new THREE.Color('#efdca4');
-const PALE = new THREE.Color('#fbf3dc');
+export const OXIDISED = new THREE.Color('#3b271b');
+export const AMBER = new THREE.Color('#a97a3c');
+export const SEBUM = new THREE.Color('#efdca4');
+export const PALE = new THREE.Color('#fbf3dc');
 
 export interface Extrusion {
   root: THREE.Vector3;

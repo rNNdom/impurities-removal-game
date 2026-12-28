@@ -43,6 +43,28 @@ describe('profile', () => {
     }
   });
 
+  it('reads receipts from before and after there were finds and combos', () => {
+    const old = { visit: 'nico:1', stars: 3 as const, damage: 0, payment: { base: 60, tip: 12, total: 72 } };
+    const recent = { ...old, visit: 'nico:2', payment: { base: 60, tip: 12, finds: 15, combo: 0, total: 87 } };
+    store({ receipts: [recent, old] });
+    expect(loadProfile()!.receipts).toEqual([recent, old]);
+    // It still proves that the visit was paid for
+    store({ receipts: [{ ...recent, payment: { ...recent.payment, finds: 'x', combo: -1 } }] });
+    expect(loadProfile()!.receipts).toEqual([{ ...recent, payment: { base: 60, tip: 12, total: 87 } }]);
+  });
+
+  it('a damaged collection costs neither coins nor the rest of it', () => {
+    for (const collection of [undefined, null, 7, 'x', [], { jar: 7, album: [null], bestCombo: '9' }]) {
+      store({ coins: 340, collection });
+      expect(loadProfile(), JSON.stringify(collection)).toMatchObject({ coins: 340, collection: newProfile().collection });
+    }
+    store({ coins: 340, collection: { jar: { dust: 12, ear: 'x' }, album: { giant: { count: 1, golden: 0, record: 120 }, fossil: 4 }, bestCombo: null } });
+    expect(loadProfile()).toMatchObject({
+      coins: 340,
+      collection: { jar: { dust: 12 }, album: { giant: { count: 1, golden: 0, record: 120 } }, bestCombo: 0 },
+    });
+  });
+
   it('ignores missing, corrupt or outdated profiles', () => {
     expect(loadProfile()).toBeNull();
     for (const text of ['{oops', 'null', '7', '"hi"', '[]', '{}']) {

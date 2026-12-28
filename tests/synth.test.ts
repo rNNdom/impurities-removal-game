@@ -52,6 +52,40 @@ describe('synth', () => {
     expect(brightness(make(RATE, createRng(5)))).toBeLessThan(900);
   });
 
+  /** Loudest 50 ms, which is roughly what the ear takes for its volume. */
+  const loudness = (d: Float32Array) => {
+    let loudest = 0;
+    for (let start = 0; start < d.length; start += 1102) {
+      let energy = 0;
+      for (let i = start; i < Math.min(d.length, start + 2205); i++) energy += d[i] * d[i];
+      loudest = Math.max(loudest, Math.sqrt(energy / 2205));
+    }
+    return loudest;
+  };
+  /** Share of the energy above `cutoff`. */
+  const above = (d: Float32Array, cutoff: number) => {
+    const k = 1 - Math.exp((-2 * Math.PI * cutoff) / RATE);
+    let low = 0;
+    let high = 0;
+    let all = 0;
+    for (const v of d) {
+      low += (v - low) * k;
+      high += (v - low) ** 2;
+      all += v * v;
+    }
+    return high / all;
+  };
+
+  it('the sounds of runs, finds and jars leave the highs alone', () => {
+    for (const make of [synth.note, synth.step, synth.hush, synth.find, synth.findGolden, synth.jarFull])
+      expect(above(make(RATE, createRng(6)), 2000)).toBeLessThan(0.05);
+  });
+
+  it('the note of a run stays far below the pops', () => {
+    // Volumes used in src/audio.ts
+    expect(loudness(synth.note(RATE, createRng(6))) * 0.09).toBeLessThan(loudness(synth.plip(RATE, createRng(6))) * 0.85 * 0.4);
+  });
+
   it('pimples knock deeper than blackheads', () => {
     expect(brightness(synth.splurt(RATE, createRng(5)))).toBeLessThan(brightness(synth.plip(RATE, createRng(5))));
   });

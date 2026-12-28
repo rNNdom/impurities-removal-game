@@ -1,20 +1,26 @@
 /**
  * Fake data for ui-demo.html, never part of the game. Options in the URL:
  * `coins=12345` balance, `icons=0` without drawn tools, `long` very long texts,
- * `unsaved` warning that nothing is being stored, `portraits=0` without the sample portrait, `tip=0` payment without a tip.
+ * `collection=empty|half|full` what has been collected, `fill=0.5` level of the current jar, `jars=12` how many are full,
+ * `unsaved` warning that nothing is being stored, `portraits=0` without the sample portrait, `tip=0` payment without a tip,
+ * `extra=0` nor finds or runs, like the old receipts.
  */
 import '@fontsource/bagel-fat-one/latin-400.css';
 import '@fontsource-variable/rubik';
 import '../style.css';
 import '../hub.css';
-import type { ClientCard, ClientId, HubView, ShopCard } from '../contracts';
+import { Sound } from '../audio';
+import type { AlbumCard, ClientCard, ClientId, CollectionView, ComboState, HubView, JarView, ShopCard } from '../contracts';
 import { DON_POPI } from '../character';
 import { Game } from '../game';
 import { Stage } from '../scene/stage';
 import { TOOLS, toolById } from '../tools';
-import type { ToolId } from '../types';
+import type { GoalKind, Rare, RareId, ToolId } from '../types';
 import { createCoinBadge } from './coins';
+import { createComboMeter } from './combo-meter';
+import { createFindCard } from './find-card';
 import { createHub } from './hub';
+import { createJarWidget } from './jar-widget';
 import { createPayment } from './payment';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -66,10 +72,40 @@ const bought = new Set(['roller']);
 let portrait: string | undefined;
 let sound = true;
 
+const CONTENTS: Record<string, [GoalKind, number][]> = {
+  half: [['blackhead', 0.41], ['dust', 0.24], ['pimple', 0.16], ['brow', 0.09], ['crust', 0.06], ['grime', 0.04]],
+  full: [['beard', 0.3], ['blackhead', 0.24], ['dust', 0.12], ['pimple', 0.1], ['ear', 0.07], ['crust', 0.06], ['ingrown', 0.05], ['grime', 0.04], ['brow', 0.02]],
+};
+const stage = options.get('collection') ?? 'half';
+const contents = (CONTENTS[stage] ?? []).map(([kind, share]) => ({ kind, share }));
+const capacity = (index: number) => Math.min(3000, Math.round((300 * 1.5 ** index) / 10) * 10);
+const fullJars = Number(options.get('jars') ?? { empty: 0, half: 2, full: 14 }[stage] ?? 0);
+const jar: JarView = { fill: stage === 'empty' ? 0 : Number(options.get('fill') ?? 0.52), capacity: capacity(fullJars), contents };
+const RARES: [RareId, string, string, string][] = [
+  ['giant', 'El Titán', 'Salió en tramos, con pausas para respirar. Cuando terminó, el poro tenía eco.', 'Un punto negro que parece más hondo que los demás.'],
+  ['endless', 'La Interminable', 'Llevaba años dando vueltas ahí dentro sin encontrar la salida.', 'Un pelo encarnado que se enrolla sobre sí mismo.'],
+  ['volcano', 'El Volcán', 'Tres erupciones. Los vecinos ya habían evacuado.', 'Una espinilla que no se rinde a la primera.'],
+  ['fossil', 'El Fósil', 'Capa sobre capa. En la del medio todavía era martes.', 'Una lagaña dura como piedra.'],
+  ['antenna', 'La Antena', 'Captaba dos emisoras y media.', 'Un solo pelo, absurdamente largo, entre cejas, nariz u orejas.'],
+];
+const album: AlbumCard[] = RARES.map(([id, name, story, hint], i) => {
+  const found = stage === 'full' ? [12, 4, 7, 1, 23][i] : stage === 'half' ? [2, 0, 1, 0, 0][i] : 0;
+  return { id, name, story: long ? `${story} `.repeat(3) : story, hint, found, golden: found > 6 ? 1 : 0, record: found ? ['14,2 mm', '86,0 mm', '11,5 mm', '6,8 mm', '104,3 mm'][i] : null };
+});
+const collection: CollectionView = {
+  // Each jar filled up in a different season
+  jars: [...Array.from({ length: fullJars }, (_, i): JarView => ({
+    fill: 1, capacity: capacity(i), contents: contents.map((c, k) => ({ ...c, share: c.share * (1 + 0.7 * Math.sin(i * 1.7 + k * 2)) })),
+  })), jar],
+  total: 0, album, bestCombo: { empty: 0, half: 18, full: 214 }[stage] ?? 0,
+};
+collection.total = Math.round(collection.jars.reduce((sum, j) => sum + j.fill * j.capacity, 0));
+
 function view(): HubView {
   return {
     coins,
     sound,
+    collection,
     unsaved: options.has('unsaved'),
     clients: people.map(({ needs, ...person }) => ({
       ...person,
@@ -93,13 +129,13 @@ const icons = new Map<ToolId, HTMLCanvasElement>();
 if (options.get('icons') !== '0') {
   const canvas = document.createElement('canvas');
   const game = new Game(DON_POPI, 7);
-  const stage = new Stage(canvas, game);
+  const scene = new Stage(canvas, game);
   for (const { id } of TOOLS) icons.set(id, Object.assign(document.createElement('canvas'), { width: 198, height: 222 }));
-  stage.icons(icons);
+  scene.icons(icons);
   if (options.get('portraits') !== '0') {
     const face = Object.assign(document.createElement('canvas'), { width: 400, height: 480 });
-    stage.resize(400, 480, 1);
-    stage.portraits([{ game, canvas: face }]);
+    scene.resize(400, 480, 1);
+    scene.portraits([{ game, canvas: face }]);
     portrait = face.toDataURL();
   }
 }
@@ -152,17 +188,86 @@ $('back').addEventListener('click', lobby);
 $('pay').addEventListener('click', () => {
   const person = people.find((p) => p.id === current) ?? people[0];
   const tip = options.get('tip') === '0' ? 0 : person.pay * 0.2;
-  const total = person.pay + tip;
+  const extra = options.get('extra') === '0' ? {} : { finds: 75, combo: Math.round(person.pay * 0.15) };
+  const total = person.pay + tip + (extra.finds ?? 0) + (extra.combo ?? 0);
   coins += total;
   current = null;
   badge.set(coins);
   payment.show({
     client: { name: person.name, thanks: long ? 'Me veo diez años menos. O cinco. '.repeat(6).trim() : 'Ahora sí me reconoce el perro. ¡Gracias!' },
-    payment: { base: person.pay, tip, total }, stars: 3, coins,
+    payment: { base: person.pay, tip, ...extra, total }, stars: 3, coins,
   });
   finishDialog.returnValue = '';
   finishDialog.showModal();
 });
 finishDialog.addEventListener('close', () => finishDialog.returnValue === 'ok' && lobby());
+
+// Pieces of the visit, over whatever face there is
+const hud = document.createElement('div');
+hud.className = 'visit-hud';
+$('stage').append(hud);
+$('stage').style.background = portrait ? `url(${portrait}) center / contain no-repeat` : '';
+const audio = new Sound();
+const widget = createJarWidget(hud);
+const meter = createComboMeter(hud);
+const card = createFindCard(hud);
+const STEPS = [5, 12, 25, 45, 70];
+let combo: ComboState = { count: 0, best: 0, tier: 0, next: STEPS[0] };
+let held: JarView = { ...jar };
+const KINDS: GoalKind[] = ['blackhead', 'pimple', 'brow', 'crust', 'dust'];
+let taken = 0;
+
+function setCombo(count: number, quiet = false): void {
+  const tier = STEPS.filter((s) => count >= s).length;
+  combo = { count, best: Math.max(count, combo.best), tier, next: STEPS[tier] ?? null };
+  meter.update(combo, quiet);
+  audio.combo(combo, quiet);
+}
+function take(kind: GoalKind): void {
+  const fill = held.fill + 1 / held.capacity;
+  held = fill >= 1 ? { ...held, fill: 0 } : { ...held, fill, contents: contents.length ? contents : [{ kind, share: 1 }] };
+  widget.update(held, kind);
+  audio.cleaned({ id: 0, kind, x: 0, y: 0, r: kind === 'pimple' ? 7 : 2.6, angle: 0, seed: 0, hp: 0, prep: 0, open: true }, 'fingers');
+}
+widget.element.addEventListener('jar:full', () => audio.jarFull());
+widget.update(held);
+setCombo(0, true);
+
+const addButton = (parent: string, label: string, press: () => void) => {
+  const button = Object.assign(document.createElement('button'), { type: 'button', textContent: label });
+  button.addEventListener('click', press);
+  $(parent).append(button);
+};
+$('one').addEventListener('click', () => {
+  take(KINDS[taken++ % KINDS.length]);
+  setCombo(combo.count + 1);
+});
+$('burst').addEventListener('click', () => {
+  for (let i = 0; i < 30; i++) take('blackhead');
+  setCombo(combo.count + 1);
+});
+$('cut').addEventListener('click', () => {
+  audio.hurt();
+  setCombo(0);
+});
+STEPS.forEach((step) => addButton('tiers', String(step), () => {
+  setCombo(step - 1, true);
+  setCombo(step);
+}));
+const showFind = (id: RareId, golden: boolean, isNew: boolean, isRecord: boolean) => {
+  const rare: Rare = { id, golden, size: 142 };
+  card.show({ rare, name: RARES.find((r) => r[0] === id)![1], size: '14,2 mm', isNew, isRecord, coins: golden ? 60 : 15 });
+  audio.found(rare);
+};
+addButton('finds', 'Hallazgo', () => showFind('giant', false, false, false));
+addButton('finds', 'Nuevo', () => showFind('endless', false, true, true));
+addButton('finds', 'Dorado', () => showFind('volcano', true, false, false));
+addButton('finds', 'Récord', () => showFind('antenna', false, false, true));
+const phases = new Map<RareId, number>();
+RARES.forEach(([id, name]) => addButton('phases', `Fase de ${name}`, () => {
+  const step = ((phases.get(id) ?? 0) % 3) + 1;
+  phases.set(id, step);
+  audio.phase({ id, golden: false, size: 142 }, step, 3);
+}));
 
 lobby();

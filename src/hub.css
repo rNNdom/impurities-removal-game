@@ -1,4 +1,4 @@
-/* Lobby, shop and payment. Loaded after style.css, whose variables and button base it reuses. */
+/* Lobby, shop, collection, payment and the small pieces of a visit. Loaded after style.css, whose variables and button base it reuses. */
 
 .hub-sr {
   position: absolute;
@@ -302,6 +302,140 @@
 /* Kept in the page while empty so that screen readers announce what comes in */
 .hub-notice:empty { padding: 0; }
 
+/* Collection: the jar on its shelf, the album and the full jars ------------ */
+.hub-collection { --shelf: linear-gradient(#fff, var(--steel) 30%, var(--steel) 60%, var(--steel-dark)); padding: 20px 28px max(28px, env(safe-area-inset-bottom)); }
+.hub-collection:focus-visible { outline: 3px solid var(--ink); outline-offset: -4px; }
+.coll-intro, .coll-main, .coll-shelf { max-width: 1224px; margin-inline: auto; }
+.coll-intro { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 28px; }
+.coll-stats { display: flex; flex-wrap: wrap; gap: 2px 24px; }
+.coll-stats div { display: flex; gap: 7px; }
+.coll-stats dd { font-weight: 650; font-variant-numeric: tabular-nums; }
+.hub-collection h3, .album-label h4 { font-family: 'Bagel Fat One', 'Rubik Variable', sans-serif; font-weight: 400; }
+.hub-collection h3 { font-size: 1.25rem; line-height: 1.2; }
+.coll-count { font: 550 1rem 'Rubik Variable', system-ui, sans-serif; }
+.coll-main { display: grid; grid-template-columns: 292px minmax(0, 1fr); gap: 28px; margin-top: 14px; }
+.jar { display: block; }
+.jar-now { display: flex; flex-direction: column; }
+.jar-stand { display: grid; place-items: end center; padding-bottom: 6px; background: var(--shelf) bottom / 100% 10px no-repeat; }
+.jar-stand .jar { width: 230px; height: auto; }
+.jar-card { flex: 1; padding: 14px 18px 16px; background: var(--paper); }
+.jar-level { margin-top: 2px; font-variant-numeric: tabular-nums; }
+.jar-level strong { font-size: 1.5rem; font-weight: 650; margin-right: 4px; }
+.jar-legend { list-style: none; padding: 0; margin-top: 8px; display: grid; gap: 4px; font-size: 0.9rem; line-height: 1.25; }
+.jar-legend li { display: flex; align-items: center; gap: 8px; }
+.jar-legend i { flex: none; width: 14px; height: 14px; border-radius: 4px; border: 1px solid #16443a80; }
+.jar-legend b { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
+.jar-invite { margin: 6px 0 14px; line-height: 1.45; }
+
+.coll-album { display: flex; flex-direction: column; }
+.album { flex: 1; list-style: none; padding: 0; margin-top: 10px; display: grid; grid-template: minmax(168px, 1fr) auto / repeat(5, minmax(0, 1fr)); gap: 0 12px; }
+/* Every picture as tall as the longest text leaves it */
+.album-card { grid-row: span 2; display: grid; grid-template-rows: subgrid; padding: 8px; background: var(--paper); border-radius: 8px; }
+.album-picture { display: grid; place-items: center; min-height: 0; overflow: hidden; border-radius: 4px; background: #f6d9c6; }
+.album-picture canvas { width: 100%; height: 100%; object-fit: contain; }
+.album-picture .rare-art { width: 100%; height: 100%; }
+.album-label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; padding: 10px 6px 6px; overflow-wrap: anywhere; }
+.album-label h4 { font-size: 1.1rem; line-height: 1.15; }
+.album-text { font-size: 0.875rem; line-height: 1.4; }
+.album-facts { margin-top: auto; padding-top: 6px; display: grid; gap: 2px; font-size: 0.875rem; }
+.album-facts div { display: flex; justify-content: space-between; gap: 8px; }
+.album-facts dt { color: var(--ink-soft); }
+.album-facts dd { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* An empty place in the album: only the marks where the sticker goes */
+.album-card[data-state='missing'] { background: #e3efe9; box-shadow: inset 0 0 0 2px #86aa9d; }
+.album-card[data-state='missing'] .album-picture { background: none; }
+.album-card[data-state='golden'] { background: #fdf0c8; box-shadow: inset 0 0 0 2px #b27a00; }
+.album-card[data-state='golden'] .album-picture { background: linear-gradient(120deg, #f3bd45, #fbe6a6 38%, #f1b93f 62%, #f9dc8b); }
+
+.coll-shelf { margin-top: 18px; }
+.jar-shelf {
+  list-style: none;
+  padding: 0;
+  margin-top: 4px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+  grid-auto-rows: 156px;
+  background: linear-gradient(transparent 113px, #fff 113px, var(--steel) 116px, var(--steel) 119px, var(--steel-dark) 123px, var(--paper) 123px, var(--paper) 150px, transparent 150px) 0 0 / 100% 156px;
+}
+.jar-shelf li { display: grid; justify-items: center; align-content: start; }
+.jar-shelf .jar { width: 88px; height: 111px; margin-top: 6px; }
+.jar-tag { margin-top: 6px; font-size: 0.875rem; line-height: 27px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.jar-shelf-note { padding: 14px 18px; margin-top: 6px; background: var(--paper); border-top: 6px solid var(--steel); }
+.jar-shelf-note:empty { display: none; }
+
+/* Pieces shown during a visit --------------------------------------------- */
+/* A corner for the three of them, the jar first: the parent must be positioned. High up, it only reaches the towel */
+.visit-hud { position: absolute; left: 16px; top: 16px; display: grid; grid-template: auto 1fr / auto minmax(0, 1fr); gap: 8px 10px; justify-items: start; max-width: calc(100% - 92px); pointer-events: none; }
+.visit-hud .jar-widget { grid-row: span 2; }
+.visit-hud .combo, .visit-hud .find-card { grid-column: 2; }
+.jar-widget { position: relative; flex: none; width: 52px; pointer-events: none; }
+.jar-widget .jar { width: 52px; height: 66px; transform-origin: 50% 100%; }
+.jar-widget-level {
+  display: block;
+  width: max-content;
+  margin: 2px auto 0;
+  padding: 0 7px;
+  border-radius: 99px;
+  background: var(--paper);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.jar-piece { position: absolute; left: 23px; top: 2px; width: 6px; height: 6px; border-radius: 50%; border: 1px solid #16443a66; opacity: 0; }
+
+.combo { position: relative; pointer-events: none; }
+.combo[data-state='off'] .combo-pill { visibility: hidden; }
+.combo-pill {
+  width: 124px;
+  padding: 5px 12px 8px;
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 0.85rem;
+  line-height: 1.2;
+  transform-origin: 0 50%;
+  transition: background-color 0.3s, color 0.3s;
+}
+.combo-pill p { display: flex; align-items: baseline; gap: 5px; }
+.combo-pill strong { font: 400 1.2rem/1.2 'Bagel Fat One', 'Rubik Variable', sans-serif; font-variant-numeric: tabular-nums; }
+.combo-steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; margin-top: 3px; }
+.combo-steps i { height: 5px; border-radius: 3px; background: linear-gradient(currentColor, currentColor) 0 0 / calc(var(--full, 0) * 100%) 100% no-repeat #16443a30; }
+.combo[data-tier='1'] .combo-pill { background: #d3ecdf; }
+.combo[data-tier='2'] .combo-pill { background: #f9dfa4; }
+.combo[data-tier='3'] .combo-pill { background: #f3bd45; }
+.combo[data-tier='4'] .combo-pill { background: var(--coral-deep); color: #fff; }
+.combo[data-tier='5'] .combo-pill { background: var(--ink); color: #ffd56e; box-shadow: 0 0 0 3px #f3bd45; }
+.combo[data-tier='2'] strong, .combo[data-tier='3'] strong { font-size: 1.35rem; }
+.combo[data-tier='4'] strong, .combo[data-tier='5'] strong { font-size: 1.5rem; }
+.combo[data-tier='4'] i, .combo[data-tier='5'] i { background-color: #ffffff40; }
+/* Cut: loses its colour and leaves */
+.combo[data-state='out'] .combo-pill { background: var(--steel); color: var(--ink-soft); box-shadow: none; visibility: hidden; }
+
+.find-card { max-width: 100%; pointer-events: none; }
+.find-sign {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: 100%;
+  padding: 6px 14px 6px 6px;
+  border-radius: 12px;
+  background: var(--paper);
+  font-size: 0.875rem;
+  line-height: 1.25;
+}
+.find-picture { flex: none; display: grid; place-items: center; width: 54px; height: 54px; overflow: hidden; border-radius: 7px; background: #f6d9c6; }
+.find-picture canvas { width: 100%; height: 100%; object-fit: contain; }
+.find-picture .rare-art { width: 46px; height: 46px; }
+.find-name { font: 400 1.05rem/1.15 'Bagel Fat One', 'Rubik Variable', sans-serif; }
+.find-tag { font-weight: 650; color: var(--coral-deep); }
+.find-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; }
+.find-coins { display: inline-flex; align-items: center; gap: 4px; font-weight: 650; }
+.find-sign[data-golden] { background: #f9dc8b; box-shadow: 0 0 0 3px #b27a00; }
+.find-sign[data-golden] .find-picture { background: #fff3cc; }
+.find-sign[data-golden] .find-tag { color: #8a2a1f; }
+
 /* Payment, inside the final dialog ---------------------------------------- */
 .pay-block { margin-top: 18px; }
 .pay-block[hidden] { display: none; }
@@ -334,6 +468,10 @@
 
 /* Narrower windows -------------------------------------------------------- */
 @media (max-width: 1120px) {
+  .album { grid-template: none / repeat(auto-fill, minmax(268px, 1fr)); gap: 10px; align-content: start; }
+  .album-card { grid-row: auto; display: flex; }
+  .album-picture { flex: 0 0 96px; min-height: 116px; }
+  .album-label { padding: 4px 6px 4px 12px; }
   .hub-shelf { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
@@ -341,6 +479,11 @@
   .hub-header { gap: 8px; padding-inline: 14px; padding-block: max(8px, env(safe-area-inset-top)) 8px; }
   .hub-nav button { padding-inline: 11px; }
   .hub-header .pay-badge { margin-left: 0; }
+  /* Sections on a line of their own */
+  .hub-header { flex-wrap: wrap; }
+  .hub-header h1 { display: block; font-size: 1.8rem; }
+  .hub-nav { order: 1; flex: 1 0 100%; }
+  .hub-nav button { flex: 1; }
   .pay-badge { font-size: 1rem; padding: 6px 11px 6px 7px; gap: 5px; }
   .hub-view h2 { font-size: 1.55rem; }
 
@@ -381,6 +524,13 @@
   .hub-foot > * { min-height: 36px; }
   .hub-foot > .hub-buy { min-height: 44px; }
   .hub-waiting { grid-auto-flow: column; justify-content: start; align-items: center; gap: 12px; }
+
+  .hub-collection { padding: 18px 14px max(24px, env(safe-area-inset-bottom)); }
+  .coll-main { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+  .jar-stand .jar { width: 200px; }
+  .jar-shelf { grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); }
+  .jar-shelf .jar { width: 84px; height: 106px; margin-top: 11px; }
+  .visit-hud { left: 10px; top: 10px; gap: 6px 8px; max-width: calc(100% - 78px); }
 }
 
 /* Phones held sideways: the line stands on the left, the file fills the rest */
@@ -423,6 +573,13 @@
   .hub-picture { height: 82px; }
   .hub-picture canvas { height: 70px; }
   .hub-initial { width: 54px; height: 54px; }
+
+  .hub-collection { padding: 12px max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+  .coll-main { grid-template-columns: 236px minmax(0, 1fr); gap: 18px; margin-top: 8px; }
+  .jar-stand .jar { width: 176px; }
+  .visit-hud { left: 8px; top: 8px; gap: 6px 8px; }
+  .find-picture { display: none; }
+  .find-sign { padding-left: 12px; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -432,6 +589,9 @@
   .hub-product.is-new .hub-owned .hub-glyph { animation: hub-stamp 0.4s 0.25s cubic-bezier(0.2, 1.4, 0.4, 1) backwards; }
   .hub-product.is-new .hub-label { animation: hub-flash 0.9s ease-out; }
   .pay-tip { animation: hub-rise 0.3s 0.5s ease-out backwards; }
+  .pay-extra { animation: hub-rise 0.3s 0.65s ease-out backwards; }
+  .combo[data-state='out'] .combo-pill { animation: combo-out 0.9s ease-in; }
+  .find-sign { animation: hub-rise 0.25s ease-out; }
 }
 @keyframes pay-flip { 40% { transform: rotateY(180deg) scale(1.25); } to { transform: rotateY(360deg); } }
 @keyframes hub-rise { from { opacity: 0; transform: translateY(10px); } }
@@ -439,5 +599,6 @@
   30% { transform: translateY(-20px) rotate(-7deg); }
   65% { transform: translateY(0) scale(1.06, 0.93); }
 }
+@keyframes combo-out { from, 45% { visibility: visible; opacity: 1; } to { visibility: visible; opacity: 0; } }
 @keyframes hub-stamp { from { opacity: 0; transform: scale(2.6) rotate(-30deg); } }
 @keyframes hub-flash { from { background: #f9dfa4; } }

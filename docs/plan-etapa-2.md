@@ -35,6 +35,18 @@ Impurezas fuera de lo común, escondidas entre las demás. Se limpian con las mi
 - Escalones al llegar a 5, 12, 25, 45 y 70. La mejor racha de la visita da una propina extra del 5% de `pay` por escalón (máximo 25%).
 - Se oye: cada extracción limpia suma una nota de madera muy suave que va subiendo por una escala, sin tapar los pops. El tono del pop sigue dependiendo del tamaño.
 
+## Decisiones de la integración
+
+- Una visita de antes de esta etapa sigue sin hallazgos, pero sí puede ganar racha desde que se continúa.
+- Los hallazgos dejan libre alrededor el tamaño con que se dibujan, hinchazón incluida. Don Popi está tan lleno que a veces no hay un hueco así: el borde de la hinchazón puede rozar un pelo de la barba o, con menos frecuencia, otra impureza, por unas 2 unidades como mucho. No impide sacar nada.
+- Se pueden agarrar tocando cualquier parte, no solo el centro.
+- El Fósil va pegado a la comisura, sobre la piel: encima del ojo quedaba flotando.
+- Una tira a medio despegar cuenta para la racha si ya sacó algo, aunque se salga a la sala o se recargue.
+- El Fósil pide la mitad de roce que al principio: con la cara ampliada se hacía eterno. Nunca baja de 5,6 segundos.
+- El frasco de la visita muestra lo guardado más lo que se va sacando. Solo se guarda al cobrar.
+- Si lo último que sale es un hallazgo, el cobro se guarda en el acto y la despedida espera a que termine su celebración. Presionar la cierra.
+- Las imágenes del álbum se dibujan de a una, la primera vez que se ven, y se conservan mientras la página siga abierta.
+
 ## Frentes
 
 | Frente | Dueño de | No toca |
@@ -44,7 +56,7 @@ Impurezas fuera de lo común, escondidas entre las demás. Se limpian con las mi
 | C. Interfaz y sonido | `src/ui/*`, `src/hub.css`, `ui-demo.html`, `src/synth.ts`, `src/audio.ts` y sus tests | `main.ts`, `index.html`, `style.css`, reglas, escena |
 | D. Integración (después) | el resto | |
 
-`src/contracts.ts` y `src/types.ts` son de todos y no se cambian sin avisar al coordinador. Mientras no se integre es normal que `tsc` marque los archivos de otro frente que todavía no cumplen el contrato nuevo.
+`src/contracts.ts` y `src/types.ts` son de todos y no se cambian sin avisar al coordinador. Los cuatro frentes ya están integrados.
 
 ## No se puede romper
 

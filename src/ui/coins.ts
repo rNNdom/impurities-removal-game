@@ -1,4 +1,5 @@
-import { coinIcon, h, reducedMotion } from './dom';
+import { reducedMotion } from '../motion';
+import { coinIcon, h } from './dom';
 import { coinsLabel, formatCoins } from './text';
 
 /** Animates a number inside `element`. Returns a function that jumps to the end. */

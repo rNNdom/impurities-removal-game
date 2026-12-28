@@ -21,6 +21,13 @@ export function svg(viewBox: string, className: string, markup: string): SVGSVGE
   return element;
 }
 
+/** Copies a drawing, so that whoever made it can keep reusing the same canvas. */
+export function copyCanvas(source: HTMLCanvasElement): HTMLCanvasElement {
+  const copy = h('canvas', { width: source.width, height: source.height, 'aria-hidden': 'true' });
+  copy.getContext('2d')?.drawImage(source, 0, 0);
+  return copy;
+}
+
 export const coinIcon = () => svg('0 0 24 24', 'pay-coin',
   '<circle cx="12" cy="12" r="11" fill="#b27a00"/><circle cx="12" cy="11" r="10" fill="#f3bd45"/>' +
   '<circle cx="12" cy="11" r="7.4" fill="none" stroke="#b27a00" stroke-width="1.3"/>' +
@@ -42,5 +49,3 @@ export function starRow(stars: number, className = ''): HTMLElement {
   return h('span', { class: `stars ${className}`.trim(), role: 'img', 'aria-label': `${stars} de 3 estrellas` },
     '★'.repeat(stars) + '☆'.repeat(3 - stars));
 }
-
-export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;

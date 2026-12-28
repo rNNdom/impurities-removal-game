@@ -3,14 +3,17 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { Character } from '../character';
 import { isDeep, isHair, type Game } from '../game';
 import { clamp, lerp } from '../geometry';
-import { halfWidth, headNormal, headZ, isEyeItem, itemNormal, itemPosition, pickFace, surfaceNormal, surfaceZ, toWorld, UNIT } from '../head';
+import { closeUpYaw, halfWidth, headNormal, headZ, isEyeItem, itemNormal, itemPosition, ORIGIN, pickFace, surfaceNormal, surfaceZ, toWorld, UNIT } from '../head';
+import { reducedMotion } from '../motion';
+import { phaseOf } from '../rares';
 import { STRIP, stripHalfWidth } from '../strip';
 import { toolById } from '../tools';
-import type { Item, Point, ToolId } from '../types';
+import type { Item, Point, Rare, ToolId } from '../types';
 import { Batch } from './batch';
 import { createClogGeometry, createClogMaterial } from './clog';
 import { createBust, createEar, createEye, createHeadGeometry, createLocks, createTowel, createWall, type Eye } from './body';
 import { SkinLayers } from './layers';
+import { createFind, createTrophy, pullLength, type FindLook, type FindModel, type Trophy } from './finds';
 import { createSkinMaterial, dressSkin, TOOL_DENTS, type SkinUniforms } from './skin';
 import { extrusionShape, hairShape, noise, Strand } from './strand';
 import { createFinger, createIcon, createTool, type ToolModel } from './tool-models';
@@ -32,6 +35,29 @@ export interface GripPose {
   companions: Item[];
 }
 
+interface Find {
+  item: Item;
+  model: FindModel;
+  base: THREE.Vector3;
+  normal: THREE.Vector3;
+  rotation: THREE.Quaternion;
+  /** As last drawn. */
+  hp: number;
+  phase: number;
+  /** Seconds since it was let go. */
+  loose: number;
+}
+
+interface ShownFind {
+  item: Item;
+  trophy: Trophy;
+  halo: THREE.Sprite;
+  from: THREE.Vector3;
+  age: number;
+  /** Less movement was asked for: it just appears, holds still and goes. */
+  still: boolean;
+}
+
 type PorePart = 'rim' | 'hole' | 'cap' | 'head' | 'dot';
 
 interface Lesion {
@@ -44,6 +70,8 @@ interface Lesion {
   /** Skin vertices it raises, with the falloff at each one. */
   bump: { vertex: number; falloff: number; slope: THREE.Vector3 }[];
   bumpHeight: number;
+  /** How wide the bump is, in world units. */
+  reach: number;
   /** Blackheads sitting on the slope of this bump, with the share of its height they get. */
   riders: { id: number; share: number }[];
   /** How far the bumps around it raise this one. */
@@ -99,6 +127,7 @@ const plugSize = (item: Item) => {
 };
 const STRIP_SHOW_SECONDS = 2.4;
 const STRIP_TURN_SECONDS = 0.45;
+const FIND_SHOW_SECONDS = 2.3;
 const random = (min: number, max: number) => min + Math.random() * (max - min);
 const Y = new THREE.Vector3(0, 1, 0);
 const GRIP_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>(['needle', 'tweezers', 'fingers', 'extractor', 'vacuum']);
@@ -139,6 +168,7 @@ export class Stage {
   private readonly puffTexture = createPuffTexture();
   private readonly sparkTexture = createSparkTexture();
   private readonly dropGeometry = new THREE.SphereGeometry(1, 10, 8);
+  private readonly shardGeometry = new THREE.TetrahedronGeometry(1);
 
   private readonly tools = new Map<ToolId, ToolModel>();
   private readonly fingers = [createFinger(), createFinger()];
@@ -147,11 +177,20 @@ export class Stage {
   pointer: Point | null = null;
   pressed = false;
   private gripPose: GripPose | null = null;
+  /** Points of the tweezers while they pull a find. */
+  private gripTip: THREE.Vector3 | null = null;
   private heldHair: { strand: Strand; item: Item } | null = null;
   private readonly toolPosition = new THREE.Vector3(0, 0, 6);
   private readonly toolRotation = new THREE.Quaternion();
 
   private strip: PoreStrip | null = null;
+
+  private finds = new Map<number, Find>();
+  /** On show, with any others waiting for their turn. */
+  private shown: ShownFind | null = null;
+  private waiting: Item[] = [];
+  /** One is no longer on show. */
+  onFindGone: () => void = () => {};
 
   private width = 1;
   private height = 1;
@@ -242,6 +281,10 @@ export class Stage {
     this.marks = [];
     this.removeStrip();
     this.setGrip(null);
+    for (const f of this.finds.values()) f.model.dispose();
+    this.finds.clear();
+    this.removeShown();
+    this.waiting = [];
     this.uniforms.uDentHeight.value.fill(0);
     // From here on, everything is built for the new one
     this.game = game;
@@ -255,6 +298,7 @@ export class Stage {
     this.buildPores();
     this.buildEyes();
     this.buildHair();
+    for (const item of game.items) if (item.rare && item.hp > 0 && !this.lesions.has(item.id)) this.createFind(item);
     this.paintLayers();
   }
 
@@ -287,7 +331,7 @@ export class Stage {
     this.irritationStale = false;
     layers.clear('irritation');
     for (const i of game.items)
-      if (i.hp > 0 && (i.kind === 'pimple' || i.kind === 'ingrown')) layers.splat('irritation', i, i.r * 2.5, 0.75, 0.3);
+      if (i.hp > 0 && (i.kind === 'pimple' || i.kind === 'ingrown')) layers.splat('irritation', i, i.r * (i.rare ? 2 : 2.5), 0.75, 0.3);
     for (const s of game.sores) layers.splat('irritation', s, 22, s.level, 0.25);
     for (const m of this.marks) layers.splat('irritation', m, m.radius, 0.6 * (1 - m.age / m.life), 0.2);
   }
@@ -321,7 +365,8 @@ export class Stage {
       head: new Batch(head, new THREE.SphereGeometry(0.56, 20, 6, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2).scale(1, 1, 0.34), new THREE.MeshPhysicalMaterial({ color: '#f2d894', roughness: 0.3, clearcoat: 0.8 }), pimples),
       dot: new Batch(head, new THREE.CircleGeometry(0.1, 14), new THREE.MeshStandardMaterial({ color: '#a8743a', roughness: 0.4 }), pimples),
     };
-    for (const item of items)
+    // Finds first: the blackheads around them rest on their bump
+    for (const item of [...items].sort((a, b) => Number(!!b.rare) - Number(!!a.rare)))
       if (item.hp > 0 && (item.kind === 'blackhead' || item.kind === 'pimple' || item.kind === 'ingrown')) this.createLesion(item);
   }
 
@@ -330,32 +375,33 @@ export class Stage {
     const normal = v3(itemNormal(c, item));
     const lesion: Lesion = {
       item, normal, base: v3(itemPosition(c, item)), rotation: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal),
-      parts: {}, bump: [], bumpHeight: 0, riders: [], raised: 0, strand: null, closing: -1,
+      parts: {}, bump: [], bumpHeight: 0, reach: item.r * UNIT * 1.25, riders: [], raised: 0, strand: null, closing: -1,
     };
-    const parts: PorePart[] = item.kind === 'blackhead' ? ['rim', 'hole', 'cap'] : item.kind === 'pimple' ? ['head', 'dot'] : [];
+    const parts: PorePart[] = item.rare ? [] : item.kind === 'blackhead' ? ['rim', 'hole', 'cap'] : item.kind === 'pimple' ? ['head', 'dot'] : [];
     // Same speck for all, but turned, stretched and tinted differently on each pore
     const tone = new THREE.Color().setScalar(0.85 + noise(item.seed, 51) * 0.5);
     for (const part of parts) lesion.parts[part] = this.pores![part].add(part === 'cap' ? tone : undefined);
-    if (item.kind !== 'blackhead') lesion.bump = this.findBump(lesion.base, item);
+    if (item.kind !== 'blackhead' || item.rare) lesion.bump = this.findBump(lesion.base, item, lesion.reach);
     if (item.kind === 'blackhead')
       for (const other of this.lesions.values()) {
         if (!other.bump.length) continue;
-        const share = Math.exp(-other.base.distanceToSquared(lesion.base) / (other.item.r * UNIT * 1.25) ** 2);
+        const share = Math.exp(-other.base.distanceToSquared(lesion.base) / other.reach ** 2);
         if (share < 0.01) continue;
         other.riders.push({ id: item.id, share });
         lesion.raised += share * other.bumpHeight;
       }
     this.lesions.set(item.id, lesion);
+    if (item.rare) this.createFind(item, lesion);
     this.poseLesion(lesion, 0);
   }
 
-  private findBump(base: THREE.Vector3, item: Item): Lesion['bump'] {
-    const radius = item.r * UNIT * 1.25;
+  private findBump(base: THREE.Vector3, item: Item, radius: number): Lesion['bump'] {
     const position = this.faceMesh.geometry.getAttribute('position');
     const bump: Lesion['bump'] = [];
     const [column, row] = [Math.floor(item.x / 20), Math.floor(item.y / 20)];
-    for (let x = column - 1; x <= column + 1; x++)
-      for (let y = row - 1; y <= row + 1; y++)
+    const cells = item.rare ? Math.ceil((radius / UNIT) * 2.5 / 20) : 1;
+    for (let x = column - cells; x <= column + cells; x++)
+      for (let y = row - cells; y <= row + cells; y++)
         for (const vertex of this.vertexCells.get(x * 1000 + y) ?? []) {
           const d = new THREE.Vector3().fromBufferAttribute(position, vertex).sub(base);
           const falloff = Math.exp(-d.lengthSq() / radius ** 2);
@@ -397,6 +443,13 @@ export class Stage {
 
   /** Places every part of a lesion for its current state. `lift` is how far tools raise the skin. */
   private poseLesion(l: Lesion, lift: number): void {
+    const find = this.finds.get(l.item.id);
+    if (find) {
+      const height = find.model.height(phaseOf(l.item)!);
+      this.setBump(l, height * (l.closing < 0 ? 1 : Math.max(0, 1 - l.closing * 3)));
+      this.poseFind(find, lift, null, l);
+      return;
+    }
     const { item, normal, base } = l;
     const out = 1 - item.hp;
     const r = item.r * UNIT;
@@ -473,15 +526,213 @@ export class Stage {
     return strand;
   }
 
+  // --- Special finds -------------------------------------------------------
+
+  private get look(): FindLook {
+    const { skin, hair } = this.game.character.palette;
+    return { skin, hair, shine: this.scene.environment };
+  }
+
+  private createFind(item: Item, lesion?: Lesion): void {
+    const c = this.game.character;
+    const normal = lesion?.normal ?? v3(itemNormal(c, item));
+    const find: Find = {
+      item, normal, model: createFind(item, this.look, this.hairDirection(item)),
+      base: lesion?.base ?? v3(itemPosition(c, item)),
+      rotation: lesion?.rotation ?? new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal),
+      hp: item.hp, phase: phaseOf(item)!.index, loose: 9,
+    };
+    const { root } = find.model;
+    if (isEyeItem(item)) {
+      const { parent, position, rotation } = this.eyeSeat(item, item.x, item.y);
+      root.position.copy(position);
+      root.quaternion.copy(rotation);
+      parent.add(root);
+    } else this.head.add(root);
+    this.finds.set(item.id, find);
+    if (!lesion) this.poseFind(find, 0, null);
+  }
+
+  private poseFind(find: Find, lift: number, tip: THREE.Vector3 | null, l?: Lesion): void {
+    const { item, model, base, normal, rotation } = find;
+    const c = this.game.character;
+    const grip = this.gripPose?.item === item ? this.gripPose : null;
+    const phase = phaseOf(item)!;
+    const gone = item.hp <= 0;
+    find.hp = item.hp;
+    if (!gone && phase.index > find.phase) this.finishPhase(find);
+    find.phase = phase.index;
+    const mound = l?.bumpHeight ?? 0;
+    model.pose({
+      ...phase, normal, rotation, tip: tip ?? (grip && l ? this.gripTip : null), gone,
+      open: item.open, opening: grip?.tool === 'needle' ? grip.progress : 0,
+      root: base.clone().addScaledVector(normal, lift + mound + (l?.raised ?? 0)),
+      force: grip?.force ?? 0, straight: grip?.tool === 'vacuum',
+      shut: !l || l.closing < 0 ? 1 : Math.max(0, 1 - l.closing / 2.6),
+      time: this.time, loose: find.loose,
+      clear: (p, radius) => {
+        const near = l ? (mound + Math.max(0, lift)) * Math.exp(-p.distanceToSquared(base) / l.reach ** 2) : 0;
+        p.z = Math.max(p.z, surfaceZ(c, p.x / UNIT + ORIGIN.x, ORIGIN.y - p.y / UNIT) * UNIT + near + radius * 1.5);
+      },
+    });
+  }
+
+  /** What flies off when a stop ends. */
+  private scatterBits({ item, base, normal }: Find): void {
+    const { id, golden } = item.rare!;
+    const r = item.r * UNIT;
+    if (id === 'volcano')
+      for (let k = 0; k < 14; k++) this.drop(base, normal, r * random(0.05, 0.15), golden ? '#e3b64c' : k % 6 ? '#fbf0cd' : '#c9402f');
+    if (id === 'fossil')
+      for (let k = 0; k < 9; k++) this.drop(base, normal, r * random(0.1, 0.26), golden ? '#c08a2c' : ['#8b7a60', '#c79a55', '#d9c39a'][k % 3], true);
+  }
+
+  private finishPhase(find: Find): void {
+    const { item } = find;
+    this.scatterBits(find);
+    this.kick = 0.7;
+    if (item.kind === 'pimple') this.pain = 1;
+    this.springs[2].velocity += this.gripPose?.item === item ? 1.4 * this.toolScale : 0;
+  }
+
+  /** Takes it from the skin to the front of the camera. */
+  private revealFind(find: Find): void {
+    const { item } = find;
+    if (!this.lesions.has(item.id)) {
+      find.model.dispose();
+      this.finds.delete(item.id);
+    }
+    this.scatterBits(find);
+    this.waiting.push(item);
+    this.showNext();
+  }
+
+  /** A strip in front of the camera goes first. */
+  private showNext(): void {
+    if (this.shown || this.strip) return;
+    const item = this.waiting.shift();
+    if (!item) return;
+    const trophy = createTrophy(item.rare!, this.look, item.seed);
+    const { id, golden } = item.rare!;
+    // Dark hair stands out over light, everything else over shade
+    const light = (id === 'endless' || id === 'antenna') && !golden;
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: this.puffTexture, color: light ? '#fff3e0' : '#2a1410', transparent: true, opacity: 0, depthWrite: false,
+    }));
+    this.head.add(halo, trophy.root);
+    this.shown = { item, trophy, halo, from: v3(itemPosition(this.game.character, item)), age: 0, still: reducedMotion() };
+    this.placeShown();
+  }
+
+  private placeShown(): void {
+    const { shown } = this;
+    if (!shown) return;
+    const { trophy: { root, animate }, halo, from, still } = shown;
+    // Settled in place, at an angle that suits every one of them
+    const age = still ? 0.6 : shown.age;
+    const { position, quaternion } = this.camera;
+    const { x, y, z, size } = this.view;
+    const t = clamp(age / 0.55, 0, 1);
+    // Overshoots a little before settling
+    const show = 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2;
+    const center = v3(toWorld(x, y, z)).lerp(position, 0.3);
+    const full = size * UNIT * 0.7 * 0.23 * Math.min(1, this.width / this.height / 0.8);
+    root.position.lerpVectors(from, center, show);
+    root.position.addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(quaternion), still ? 0 : Math.sin(age * 2.6) * full * 0.05 * show);
+    root.scale.setScalar(lerp(Math.min(full, shown.item.r * UNIT * 0.8), full, show));
+    // The fossil is flat: it sways instead of turning its back
+    const turn = shown.item.rare!.id === 'fossil' ? 0.75 * Math.sin(age * 2.4 - 0.9) : age * 2.3 - 1.1;
+    root.quaternion.copy(quaternion).multiply(new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(0.22 + 0.12 * Math.sin(age * 1.9), turn + (1 - t) * 5, 0.1 * Math.sin(age * 1.4))));
+    animate(still ? 9 : age); // its own swaying is long over by then
+    halo.position.copy(root.position).addScaledVector(center.clone().sub(position).normalize(), full * 1.3);
+    halo.scale.setScalar(full * 4.4 * show);
+    halo.material.opacity = 0.6 * t;
+  }
+
+  private updateShown(dt: number): void {
+    this.showNext();
+    const { shown } = this;
+    if (!shown) return;
+    const before = shown.age;
+    shown.age += dt;
+    this.placeShown();
+    if (shown.still) {
+      if (shown.age > FIND_SHOW_SECONDS) this.dismissFind();
+      return;
+    }
+    if (before < 0.4 && shown.age >= 0.4) this.glitter(shown, shown.item.rare!.golden ? 26 : 12);
+    else if (shown.item.rare!.golden && Math.floor(before * 7) !== Math.floor(shown.age * 7)) this.glitter(shown, 1);
+    if (shown.age > FIND_SHOW_SECONDS) this.dismissFind();
+  }
+
+  private glitter({ trophy: { root }, item }: ShownFind, count: number): void {
+    const s = root.scale.x;
+    for (let k = 0; k < count; k++) {
+      const a = Math.random() * Math.PI * 2;
+      const d = s * random(0.7, 1.5);
+      const at = new THREE.Vector3(Math.cos(a) * d, Math.sin(a) * d, s * 0.6).applyQuaternion(this.camera.quaternion);
+      this.puff(root.position.clone().add(at), at.clone().multiplyScalar(0.25), {
+        color: item.rare!.golden ? '#ffc94a' : '#ffffff', from: 0.03 * s, to: random(0.22, 0.5) * s, life: 0.75, opacity: 1, spark: true, delay: count > 1 ? random(0, 0.35) : 0,
+      });
+    }
+  }
+
+  /** A find is being held up for the player, or about to be. It goes away by itself. */
+  get showingFind(): boolean {
+    return !!this.shown || (!this.strip && !!this.waiting.length);
+  }
+
+  /** Lets go of the find on show. */
+  dismissFind(): void {
+    const { shown } = this;
+    if (!shown) return;
+    this.shown = null;
+    const { trophy, halo, still } = shown;
+    const s = trophy.root.scale.x;
+    halo.removeFromParent();
+    halo.material.dispose();
+    if (still) trophy.dispose();
+    else this.debris.push({
+      object: trophy.root, velocity: new THREE.Vector3(1.6, 3, 0).applyQuaternion(this.camera.quaternion).multiplyScalar(s), spin: new THREE.Vector3(1, 4, -2),
+      gravity: 26 * s, age: 0, life: 0.8, dispose: trophy.dispose,
+    });
+    this.onFindGone();
+  }
+
+  private removeShown(): void {
+    if (!this.shown) return;
+    this.shown.trophy.dispose();
+    this.shown.halo.removeFromParent();
+    this.shown.halo.material.dispose();
+    this.shown = null;
+  }
+
   // --- Eyes ----------------------------------------------------------------
+
+  /** Where something on the eye area goes: on a lid, in its own space, or straight on the face. */
+  private eyeSeat(item: Item, x: number, y: number, turn = 0): { parent: THREE.Object3D; position: THREE.Vector3; rotation: THREE.Quaternion } {
+    const c = this.game.character;
+    const index = Math.abs(item.x - c.eyes[0].x) < Math.abs(item.x - c.eyes[1].x) ? 0 : 1;
+    const eye = this.eyes[index];
+    const position = v3(toWorld(x, y, surfaceZ(c, x, y)));
+    const rotation = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), v3(surfaceNormal(c, x, y)));
+    rotation.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), turn));
+    if (surfaceZ(c, x, y) <= headZ(c, x, y) + 0.5) return { parent: this.head, position, rotation };
+    // From head space to the lid's own space, as if it were at its open angle
+    const upper = y < c.eyes[index].y;
+    const open = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), upper ? -c.eyelids.openUpper : c.eyelids.openLower).invert();
+    position.sub(eye.root.position).applyQuaternion(open);
+    rotation.premultiply(open);
+    return { parent: upper ? eye.upper : eye.lower, position, rotation };
+  }
 
   /** Crusts and grime are fixed to the lid they sit on, so they move when the eye blinks. */
   private buildEyes(): void {
     for (const batch of this.eyeBatches) this.retireBatch(batch);
     this.eyeBatches = [];
     this.eyeSlots.clear();
-    const c = this.game.character;
-    const items = this.game.items.filter(isEyeItem);
+    const items = this.game.items.filter((i) => isEyeItem(i) && !i.rare);
     const batches = new Map<THREE.Object3D, Batch>();
     const batchFor = (parent: THREE.Object3D) => {
       let batch = batches.get(parent);
@@ -502,30 +753,16 @@ export class Stage {
     };
 
     for (const item of items) {
-      const index = Math.abs(item.x - c.eyes[0].x) < Math.abs(item.x - c.eyes[1].x) ? 0 : 1;
-      const eye = this.eyes[index];
       const crust = item.kind === 'crust';
       const slots: NonNullable<ReturnType<typeof this.eyeSlots.get>> = [];
       for (let k = 0; k < (crust ? 4 : 8); k++) {
         const a = noise(item.seed, k) * Math.PI * 2;
         const d = k === 0 ? 0 : item.r * (crust ? 0.9 : 1) * (0.4 + noise(item.seed, k + 9) * 0.7);
         const [x, y] = [item.x + Math.cos(a) * d, item.y + Math.sin(a) * d * (crust ? 0.5 : 1)];
-        const position = v3(toWorld(x, y, surfaceZ(c, x, y)));
-        const rotation = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), v3(surfaceNormal(c, x, y)));
-        rotation.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), a));
-
-        const onLid = surfaceZ(c, x, y) > headZ(c, x, y) + 0.5;
-        const upper = y < c.eyes[index].y;
-        const lid = upper ? eye.upper : eye.lower;
-        if (onLid) {
-          // From head space to the lid's own space, as if it were at its open angle
-          const open = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), upper ? -c.eyelids.openUpper : c.eyelids.openLower).invert();
-          position.sub(eye.root.position).applyQuaternion(open);
-          rotation.premultiply(open);
-        }
+        const { parent, position, rotation } = this.eyeSeat(item, x, y, a);
         const size = item.r * UNIT * (crust ? (k ? 0.3 + noise(item.seed, k + 20) * 0.35 : 0.75) : 0.16 + noise(item.seed, k + 20) * 0.3);
         const color = new THREE.Color(crust ? '#e0b868' : '#4a382a').offsetHSL(0, 0, (noise(item.seed, k + 30) - 0.5) * 0.14);
-        const batch = batchFor(onLid ? lid : this.head);
+        const batch = batchFor(parent);
         slots.push({ batch, index: batch.add(color), position, rotation, scale: new THREE.Vector3(size * 1.2, size, size * (crust ? 0.65 : 0.12)) });
       }
       this.eyeSlots.set(item.id, slots);
@@ -553,7 +790,7 @@ export class Stage {
     this.hairSlots.clear();
     const c = this.game.character;
     const strands: Partial<Record<Item['kind'], number>> = { beard: 7, mustache: 5, browcore: 5, brow: 1, nose: c.wildStrands, ear: c.wildStrands };
-    const items = this.game.items.filter((i) => isHair(i.kind));
+    const items = this.game.items.filter((i) => isHair(i.kind) && !i.rare);
     const count = items.reduce((sum, i) => sum + strands[i.kind]!, 0);
 
     const geometry = new THREE.CylinderGeometry(0.22, 1, 1, 4, 4, true).translate(0, 0.5, 0);
@@ -609,7 +846,9 @@ export class Stage {
   /** Refreshes an item whose preparation changed. */
   refresh(item: Item): void {
     const lesion = this.lesions.get(item.id);
+    const find = this.finds.get(item.id);
     if (lesion) this.poseLesion(lesion, 0);
+    else if (find) this.poseFind(find, 0, null);
     if (isEyeItem(item)) this.poseEyeItem(item);
   }
 
@@ -618,8 +857,9 @@ export class Stage {
     const normal = v3(itemNormal(c, item));
     const at = v3(itemPosition(c, item));
     const lesion = this.lesions.get(item.id);
+    const find = this.finds.get(item.id);
 
-    if (isHair(item.kind)) {
+    if (isHair(item.kind) && !find) {
       this.showHair(item, false);
       if (this.heldHair?.item === item) {
         this.throwStrand(this.heldHair.strand, at, normal, tool);
@@ -634,10 +874,10 @@ export class Stage {
       } else if (lesion.strand) this.throwStrand(lesion.strand, at, normal, tool);
       lesion.strand = null;
       lesion.closing = 0;
-      this.marks.push({ x: item.x, y: item.y, radius: item.kind === 'blackhead' ? item.r * 3 + 4 : item.r * 2.8, age: 0, life: item.kind === 'blackhead' ? 6 : 12 });
+      this.marks.push({ x: item.x, y: item.y, radius: item.kind === 'blackhead' ? item.r * 3 + 4 : item.r * (find ? 2.2 : 2.8), age: 0, life: item.kind === 'blackhead' ? 6 : 12 });
       if (item.kind === 'pimple') {
         this.pain = 1;
-        for (let k = 0; k < 12; k++) this.drop(at, normal, item.r * UNIT * random(0.09, 0.26), k % 5 ? '#fbf0cd' : '#c9402f');
+        for (let k = 0; k < 12; k++) this.drop(at, normal, item.r * UNIT * random(0.09, 0.26), item.rare?.golden ? '#e3b64c' : k % 5 ? '#fbf0cd' : '#c9402f');
       }
       if (item.kind === 'ingrown') this.pain = 0.8;
       this.kick = 1;
@@ -657,6 +897,7 @@ export class Stage {
     }
     if (item.kind === 'dust' || item.kind === 'hydration') this.sparkle(at, normal, 2);
     if (lesion) this.irritationStale = true;
+    if (find) this.revealFind(find);
   }
 
   hurt(at: Point): void {
@@ -765,16 +1006,19 @@ export class Stage {
     mesh.material = new THREE.MeshStandardMaterial({ color: this.game.character.palette.hair, roughness: 0.5 });
   }
 
-  private drop(at: THREE.Vector3, normal: THREE.Vector3, size: number, color: string): void {
+  private drop(at: THREE.Vector3, normal: THREE.Vector3, size: number, color: string, shard = false): void {
     if (this.debris.length > 200) return;
-    const material = new THREE.MeshPhysicalMaterial({ color, roughness: 0.15, clearcoat: 1 });
-    const mesh = new THREE.Mesh(this.dropGeometry, material);
+    const material = shard
+      ? new THREE.MeshPhysicalMaterial({ color, roughness: 0.7, flatShading: true })
+      : new THREE.MeshPhysicalMaterial({ color, roughness: 0.15, clearcoat: 1 });
+    const mesh = new THREE.Mesh(shard ? this.shardGeometry : this.dropGeometry, material);
     mesh.scale.setScalar(size);
+    if (shard) mesh.scale.z *= 0.45;
     mesh.position.copy(at);
     this.head.add(mesh);
     this.debris.push({
       object: mesh, velocity: normal.clone().multiplyScalar(random(0.8, 2.6)).add(new THREE.Vector3(random(-1.1, 1.1), random(-0.3, 1.5), 0)).multiplyScalar(this.nearness),
-      spin: new THREE.Vector3(), gravity: 9 * this.nearness, age: 0, life: 0.9, dispose: () => { mesh.removeFromParent(); material.dispose(); },
+      spin: shard ? new THREE.Vector3(random(-9, 9), random(-9, 9), 0) : new THREE.Vector3(), gravity: 9 * this.nearness, age: 0, life: 0.9, dispose: () => { mesh.removeFromParent(); material.dispose(); },
     });
   }
 
@@ -823,7 +1067,7 @@ export class Stage {
     const before = this.gripPose;
     this.gripPose = pose;
     if (pose) {
-      if (isHair(pose.item.kind) && this.heldHair?.item !== pose.item) {
+      if (isHair(pose.item.kind) && !pose.item.rare && this.heldHair?.item !== pose.item) {
         this.releaseHair();
         this.heldHair = { strand: this.addStrand(0.45), item: pose.item };
         this.showHair(pose.item, false);
@@ -832,6 +1076,9 @@ export class Stage {
     }
     this.releaseHair();
     this.springs.forEach((s) => (s.target = 0));
+    this.gripTip = null;
+    const held = before && this.finds.get(before.item.id);
+    if (held) held.loose = 0;
     if (before) for (const item of [before.item, ...before.companions]) this.refresh(item);
   }
 
@@ -946,6 +1193,7 @@ export class Stage {
     const { right, up } = this.frameAt(normal);
     const f = Math.min(1.15, g.force);
     const r = g.item.r * UNIT;
+    const find = this.finds.get(g.item.id);
     const dents = this.uniforms.uDents.value;
     const tremble = Math.max(0, f - 0.45) * 0.024 * size;
     const shake = new THREE.Vector3(Math.sin(this.time * 47) * tremble, Math.sin(this.time * 39) * tremble, 0);
@@ -992,17 +1240,25 @@ export class Stage {
     } else {
       // Tweezers: skin tents around the root while the hair resists
       const pull = this.pullDirection({ normal }, g);
-      dents[2].set(base.x, base.y, base.z, 0.2 * size + r * 0.3);
+      dents[2].set(base.x, base.y, base.z, 0.2 * size + (g.item.rare?.id === 'antenna' ? 0.04 : r * 0.3));
       centre.target = 0.3 * size * f;
-      const length = g.item.kind === 'ingrown'
+      const length = find ? pullLength(g.item, phaseOf(g.item)!, g.force) : g.item.kind === 'ingrown'
         ? r * (lerp(1.8, 9.5, 1 - g.item.hp) + g.force * 0.9)
         : g.item.r * UNIT * (0.65 + 0.75 * (1 - g.item.hp)) + g.force * 0.06;
-      const root = base.clone().addScaledVector(normal, centre.value + (g.item.kind === 'ingrown' ? r * 0.55 : 0));
+      const root = base.clone().addScaledVector(normal, centre.value + (find ? lesion?.bumpHeight ?? 0 : g.item.kind === 'ingrown' ? r * 0.55 : 0));
       position.copy(root).addScaledVector(pull, length).add(shake);
       direction = pull.clone().addScaledVector(right, 0.35).addScaledVector(up, -0.45);
       if (this.heldHair)
         this.heldHair.strand.update(hairShape(root, position, up.clone().multiplyScalar(0.1 * size * (1 - Math.min(1, f))), 0.0115, c.palette.hair, g.item.hp < 0.35));
       model.press?.(1);
+      if (find) {
+        // So long that it can be pulled right over the nose or the lips
+        const skin = surfaceZ(c, position.x / UNIT + ORIGIN.x, ORIGIN.y - position.y / UNIT) * UNIT;
+        position.z = Math.max(position.z, skin + 0.12 * size);
+        if (g.item.kind === 'nose') direction.z += 1.2; // or they would sink into the upper lip
+        this.gripTip = position;
+        if (!lesion) this.poseFind(find, centre.value, position);
+      }
     }
     if (g.tool !== 'fingers') {
       const q = new THREE.Quaternion();
@@ -1241,11 +1497,9 @@ export class Stage {
     const n = itemNormal(c, item);
     const size = Math.max(CLOSE_VIEW, (CLOSE_VIEW * this.height) / this.width);
     const p = itemPosition(c, item);
-    const around = Math.atan2(n.x, n.z);
     Object.assign(this.goal, {
       x: item.x, y: item.y, z: p.z / UNIT, size: Math.min(this.goal.size, size),
-      // Slightly from the side, so whatever comes out is seen in profile
-      yaw: clamp(around - Math.sign(around || 1) * 0.55, -1.1, 1.1), pitch: clamp(Math.asin(n.y) * 0.55, -0.5, 0.5),
+      yaw: closeUpYaw(c, item), pitch: clamp(Math.asin(n.y) * 0.55, -0.5, 0.5),
     });
   }
 
@@ -1350,6 +1604,12 @@ export class Stage {
 
     this.updateTool(dt);
     this.updateStrip(dt);
+    this.updateShown(dt);
+    for (const f of this.finds.values()) {
+      f.loose += dt;
+      // Some tools wear them down without a grip, and a hair let go keeps swinging for a while
+      if (this.gripPose?.item !== f.item && f.item.hp > 0 && (f.hp !== f.item.hp || (f.loose < 1.6 && !this.lesions.has(f.item.id)))) this.refresh(f.item);
+    }
     for (let i = 0; i < TOOL_DENTS; i++) {
       const s = this.springs[i];
       // Under-damped on purpose: flesh wobbles when let go.
@@ -1365,6 +1625,8 @@ export class Stage {
       if (l.closing > 2.6) {
         this.removeLesion(l);
         this.lesions.delete(id);
+        this.finds.get(id)?.model.dispose();
+        this.finds.delete(id);
       }
     }
     if (this.marks.length) {
@@ -1468,13 +1730,16 @@ export class Stage {
   portraits(shots: { game: Game; canvas: HTMLCanvasElement }[], { keepFace = true } = {}): void {
     const current = this.game;
     const saved = { view: { ...this.view }, goal: { ...this.goal }, pointer: this.pointer, w: this.width, h: this.height, ratio: this.renderer.getPixelRatio() };
-    const { framed, time, pain, kick, strip, gripPose, marks } = this;
+    const { framed, time, pain, kick, strip, gripPose, marks, shown, waiting } = this;
     const smile = this.uniforms.uSmile.value;
     const gaze = this.eyes.map((e) => [e.ball, e.upper, e.lower].map((o) => o.rotation.clone()));
     const layers = keepFace && this.layers.snapshot();
     // Kept aside, or loading another game would throw it away
     strip?.group.removeFromParent();
     this.strip = null;
+    shown?.trophy.root.removeFromParent();
+    shown?.halo.removeFromParent();
+    this.shown = null;
     this.pointer = null;
     for (const { game, canvas } of shots) {
       this.load(game);
@@ -1494,11 +1759,14 @@ export class Stage {
     this.pointer = saved.pointer;
     if (!layers) {
       if (strip) this.disposeStrip(strip);
+      this.shown = shown;
+      this.removeShown();
       Object.assign(this, { framed, time, pain: 0, kick: 0 });
       return;
     }
-    Object.assign(this, { framed, time, pain, kick, strip, marks });
+    Object.assign(this, { framed, time, pain, kick, strip, marks, shown, waiting });
     if (strip) this.head.add(strip.group);
+    if (shown) this.head.add(shown.halo, shown.trophy.root);
     this.setGrip(gripPose);
     this.uniforms.uSmile.value = smile;
     this.eyes.forEach((e, i) => [e.ball, e.upper, e.lower].forEach((o, k) => o.rotation.copy(gaze[i][k])));
@@ -1507,14 +1775,44 @@ export class Stage {
     if (framed) this.render();
   }
 
-  /** Draws every tool for the tray and the shop, at whatever size each canvas has. */
-  icons(targets: Map<ToolId, HTMLCanvasElement>): void {
+  /** Lights to draw something on its own. */
+  private studio(): THREE.Scene {
     const scene = new THREE.Scene();
     scene.environment = this.scene.environment;
     scene.environmentIntensity = 0.8;
     const light = new THREE.DirectionalLight('#ffffff', 2.2);
     light.position.set(-3, 5, 6);
     scene.add(light);
+    return scene;
+  }
+
+  /** A find on its own over nothing, `size` pixels wide and high, for the album. What is on screen stays as it was. */
+  findImage(rare: Rare, size: number): HTMLCanvasElement {
+    const image = Object.assign(document.createElement('canvas'), { width: size, height: size });
+    const scene = this.studio();
+    // Always the same hair and skin: the album does not depend on who is sitting in front
+    const trophy = createTrophy(rare, { skin: '#dfa074', hair: '#2b1d18', shine: this.scene.environment });
+    trophy.root.rotation.set(0.2, -0.35, 0);
+    scene.add(trophy.root);
+    const camera = new THREE.PerspectiveCamera(20, 1, 0.1, 50);
+    camera.position.z = 7.2;
+    const ratio = this.renderer.getPixelRatio();
+    const before = this.renderer.getSize(new THREE.Vector2());
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(size, size, false);
+    this.renderer.setClearColor(0x000000, 0);
+    this.renderer.render(scene, camera);
+    image.getContext('2d')!.drawImage(this.canvas, 0, 0);
+    trophy.dispose();
+    this.renderer.setPixelRatio(ratio);
+    this.renderer.setSize(before.x, before.y, false);
+    if (this.framed) this.render();
+    return image;
+  }
+
+  /** Draws every tool for the tray and the shop, at whatever size each canvas has. */
+  icons(targets: Map<ToolId, HTMLCanvasElement>): void {
+    const scene = this.studio();
     const camera = new THREE.PerspectiveCamera(20, 1, 0.1, 50);
     const ratio = this.renderer.getPixelRatio();
     const size = this.renderer.getSize(new THREE.Vector2());

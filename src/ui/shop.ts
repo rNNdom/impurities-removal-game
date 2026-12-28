@@ -1,16 +1,10 @@
 import type { ShopCard } from '../contracts';
 import type { ToolId } from '../types';
-import { checkIcon, coinIcon, h, lockIcon } from './dom';
+import { checkIcon, coinIcon, copyCanvas, h, lockIcon } from './dom';
 import { coinsLabel, formatCoins } from './text';
 
 /** Draws a tool, or returns null when it cannot. The canvas is copied, so the same one may be returned every time. */
 export type IconSource = (tool: ToolId) => HTMLCanvasElement | null;
-
-function copyIcon(source: HTMLCanvasElement): HTMLCanvasElement {
-  const copy = h('canvas', { width: source.width, height: source.height, 'aria-hidden': 'true' });
-  copy.getContext('2d')?.drawImage(source, 0, 0);
-  return copy;
-}
 
 const price = (coins: number) =>
   h('span', { class: 'hub-price' }, coinIcon(), h('span', { 'aria-hidden': 'true' }, formatCoins(coins)),
@@ -53,7 +47,7 @@ function createProduct(id: string, onBuy: (id: string) => void, icon?: IconSourc
       if (!drawn) {
         const source = icon?.(card.icon);
         drawn = !!source;
-        picture.replaceChildren(source ? copyIcon(source) : h('span', { class: 'hub-initial', 'aria-hidden': 'true' }, card.name.charAt(0)));
+        picture.replaceChildren(source ? copyCanvas(source) : h('span', { class: 'hub-initial', 'aria-hidden': 'true' }, card.name.charAt(0)));
       }
       const signature = JSON.stringify([card, card.state === 'unaffordable' && coins]);
       if (signature === previous) return;

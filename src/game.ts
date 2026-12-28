@@ -1,10 +1,12 @@
 import type { Character } from './character';
-import type { Stars, UpgradeId } from './contracts';
+import { comboState, cut, extend } from './combo';
+import type { ComboState, Stars, UpgradeId } from './contracts';
 import { generateItems } from './generate';
 import { clamp, distance, distanceToSegment, lerp } from './geometry';
+import { phaseEnd, phaseOf, rareById, type RarePhase, type RareTechnique } from './rares';
 import { isUnderStrip, stripPosition } from './strip';
 import { TECHNIQUES, type Technique, type Tool } from './tools';
-import type { GoalKind, Item, Kind, Point, ToolId } from './types';
+import type { GoalKind, Item, Kind, Point, RareId, ToolId } from './types';
 
 /** Skin can only be hydrated once nothing dirty remains this close to it. */
 const HYDRATION_CLEARANCE = 30;
@@ -12,6 +14,8 @@ const HYDRATION_CLEARANCE = 30;
 const RAZOR_MAX_SPEED = 1500;
 /** The eye area wants slower strokes still. */
 const GAUZE_MAX_SPEED = 1100;
+/** Strokes it takes to wear down the fossil, in plane units. */
+const FOSSIL_TRAVEL = 500;
 /** Blackheads this close to the one being squeezed come out with it. */
 const SQUEEZE_REACH = 9.5;
 /** How far the second nozzle of the vacuum gets. */
@@ -20,6 +24,10 @@ const DOUBLE_REACH = 36;
 const RAZOR_CAPACITY = 60;
 /** Share of a target that comes out when its preparation was skipped. */
 const UNPREPARED_LIMIT = 0.3;
+/** A special find gives even less: not a single phase. */
+const UNPREPARED_RARE = 0.1;
+/** Force below which the player has let go between two phases. */
+export const LET_GO = 0.3;
 
 export interface Tally {
   done: number;
@@ -30,12 +38,23 @@ export interface Sore extends Point {
   level: number;
 }
 
+/** Progress of a special find. */
+export interface FindState {
+  id: RareId;
+  hp: number;
+  open: boolean;
+}
+
 export interface Snapshot {
+  /** One per ordinary item, exactly as before there were special finds. */
   hp: number[];
   prep: number[];
   open: number[];
   sores: Sore[];
   damage: number;
+  /** Absent in visits from before there were special finds, which go on without them. */
+  finds?: FindState[];
+  combo?: { count: number; best: number };
 }
 
 export type Problem = 'dry' | 'clogged' | 'grain' | 'fast' | 'rough' | 'dirty' | 'empty';
@@ -106,9 +125,16 @@ export class Game {
   damage = 0;
   /** How full of residue each washable tool is, 0-1. */
   readonly clog = { razor: 0, gauze: 0 };
+  combo: ComboState = comboState();
   private creamLeft = 0;
+  /** Taken by the strip that is coming off. */
+  private onStrip = 0;
 
   onClean: (item: Item, tool: ToolId) => void = () => {};
+  /** A special find gave in up to the end of a phase, counted from 0. The last one is announced by `onClean` instead. */
+  onPhase: (item: Item, phase: number, tool: ToolId) => void = () => {};
+  /** The run grew or was broken. Runs before the `onClean` or `onHurt` that caused it. */
+  onCombo: (combo: ComboState) => void = () => {};
   onHurt: (at: Point) => void = () => {};
 
   constructor(
@@ -117,26 +143,53 @@ export class Game {
     snapshot?: Snapshot,
     /** Can be replaced mid-visit, e.g. after a purchase. */
     public upgrades: ReadonlySet<UpgradeId> = new Set(),
+    /** Whether the face hides special finds. A restored visit keeps whatever it had. */
+    finds = true,
   ) {
-    this.items = generateItems(character, seed);
-    if (!snapshot || snapshot.hp.length !== this.items.length) return;
-    this.items.forEach((item, i) => {
+    this.items = generateItems(character, seed, snapshot ? !!snapshot.finds : finds);
+    const ordinary = this.items.filter((i) => !i.rare);
+    if (!snapshot || snapshot.hp.length !== ordinary.length) return;
+    ordinary.forEach((item, i) => {
       item.hp = clamp(snapshot.hp[i], 0, 1);
       item.prep = clamp(snapshot.prep[i] ?? 0, 0, 1);
       item.open = snapshot.open[i] === 1;
     });
     this.sores = snapshot.sores.map((s) => ({ ...s }));
     this.damage = snapshot.damage;
+    this.finds.forEach((item, i) => {
+      const saved = snapshot.finds?.[i];
+      if (saved?.id !== item.rare!.id) return;
+      item.hp = clamp(saved.hp, 0, 1);
+      item.open = saved.open;
+    });
+    this.combo = comboState(snapshot.combo?.count, snapshot.combo?.best);
+  }
+
+  /** The special finds, taken out or not. */
+  get finds(): Item[] {
+    return this.items.filter((i) => i.rare);
+  }
+
+  /** The same face as it came in. */
+  untouched(): Game {
+    return new Game(this.character, this.seed, undefined, this.upgrades, this.finds.length > 0);
   }
 
   snapshot(): Snapshot {
     const up = (v: number) => Math.ceil(v * 100) / 100; // never rounds a pending item to clean
+    const ordinary = this.items.filter((i) => !i.rare);
+    const { finds } = this;
+    // A half peeled strip does not survive, but what it took does
+    const combo = this.onStrip ? extend(this.combo) : this.combo;
     return {
-      hp: this.items.map((i) => up(i.hp)),
-      prep: this.items.map((i) => Math.floor(i.prep * 100) / 100),
-      open: this.items.map((i) => (i.open ? 1 : 0)),
+      hp: ordinary.map((i) => up(i.hp)),
+      prep: ordinary.map((i) => Math.floor(i.prep * 100) / 100),
+      open: ordinary.map((i) => (i.open ? 1 : 0)),
       sores: this.sores.map((s) => ({ x: Math.round(s.x), y: Math.round(s.y), level: up(s.level) })),
       damage: this.damage,
+      // Exact, or a phase that is over would come back unfinished
+      finds: finds.length ? finds.map((i) => ({ id: i.rare!.id, hp: i.hp, open: i.open })) : undefined,
+      combo: { count: combo.count, best: combo.best },
     };
   }
 
@@ -181,11 +234,25 @@ export class Game {
   clean(item: Item, tool: ToolId): void {
     if (item.hp <= 0) return;
     item.hp = 0;
+    if (tool === 'strip') this.onStrip++;
     this.onClean(item, tool);
+  }
+
+  /** Takes something out without a scratch: one more for the run. */
+  extract(item: Item, tool: ToolId): void {
+    if (item.hp <= 0) return;
+    this.setCombo(extend(this.combo));
+    this.clean(item, tool);
+  }
+
+  private setCombo(combo: ComboState): void {
+    this.combo = combo;
+    this.onCombo(combo);
   }
 
   hurt(at: Point, amount = 0.6): void {
     this.damage++;
+    if (this.combo.count) this.setCombo(cut(this.combo));
     const near = this.sores.find((s) => distance(s, at) < 26);
     if (near) near.level = Math.min(1, near.level + amount);
     else this.sores.push({ x: at.x, y: at.y, level: Math.min(1, amount) });
@@ -232,7 +299,7 @@ export class Game {
       }
       case 'trimmer': {
         const touched = this.within(['nose', 'ear'], a, b, radius);
-        for (const i of touched) this.wear(i, dt * 6, 'trimmer');
+        for (const i of touched) this.wear(i, i.rare ? dt / rareTechnique(i, 'trimmer')!.seconds : dt * 6, 'trimmer');
         return { touched };
       }
       default: return { touched: [] };
@@ -240,8 +307,24 @@ export class Game {
   }
 
   private wear(item: Item, amount: number, tool: ToolId): void {
-    if (item.hp - amount <= 0.001) this.clean(item, tool);
+    if (item.rare) {
+      if (this.advance(item, amount, tool) === 'out') this.clean(item, tool);
+    } else if (item.hp - amount <= 0.001) this.clean(item, tool);
     else item.hp -= amount;
+  }
+
+  /** Wears a special find down, never past the end of the phase it is in. */
+  advance(item: Item, amount: number, tool: ToolId): 'moving' | 'phase' | 'out' {
+    const { index, count } = phaseOf(item)!;
+    const end = phaseEnd(index, count);
+    if (item.hp - amount > end + 0.001) {
+      item.hp -= amount;
+      return 'moving';
+    }
+    if (index === count - 1) return 'out';
+    item.hp = end;
+    this.onPhase(item, index, tool);
+    return 'phase';
   }
 
   private cover(a: Point, b: Point, radius: number): PaintResult {
@@ -275,7 +358,10 @@ export class Game {
     if (this.clog.gauze >= 1) return { touched: [], problem: 'clogged' };
     if (travel / Math.max(dt, 0.001) > GAUZE_MAX_SPEED) return { touched: [], problem: 'rough' };
     for (const i of items) {
-      const amount = travel / (i.kind === 'crust' ? 130 : 90);
+      const amount = i.rare
+        // However fast the strokes, stone takes its time
+        ? Math.min(travel / FOSSIL_TRAVEL, dt / rareTechnique(i, 'gauze')!.seconds)
+        : travel / (i.kind === 'crust' ? 130 : 90);
       this.clog.gauze = Math.min(1, this.clog.gauze + Math.min(amount, i.hp) / 18);
       this.wear(i, amount, 'gauze');
     }
@@ -322,10 +408,17 @@ export class Game {
     return peel < 1 && done + out.length === total ? out.slice(1) : out;
   }
 
-  /** Blackheads a pore strip placed here would take: only shallow ones, unless it is the deep strip. */
+  /** The strip is off. Torn too fast it hurts; otherwise it counts as a single clean extraction, whatever it took. */
+  endStrip(at: Point, tooFast: boolean): void {
+    if (tooFast) this.hurt(at);
+    else if (this.onStrip) this.setCombo(extend(this.combo));
+    this.onStrip = 0;
+  }
+
+  /** Blackheads a pore strip placed here would take: only shallow ones, unless it is the deep strip. Never the giant. */
   stripCatch(at: Point): Item[] {
     const deep = this.upgrades.has('strip-deep');
-    return this.items.filter((i) => i.hp > 0 && i.kind === 'blackhead' && isUnderStrip(i, at) && (deep || !isDeep(i)));
+    return this.items.filter((i) => i.hp > 0 && i.kind === 'blackhead' && !i.rare && isUnderStrip(i, at) && (deep || !isDeep(i)));
   }
 }
 
@@ -333,12 +426,16 @@ export class Game {
 export const suction = (seconds: number) =>
   seconds < 0.35 ? (seconds / 0.35) * 0.5 : Math.min(1.1, 0.5 + (seconds - 0.35) * 0.3);
 
-export type GripEvent = 'none' | 'moving' | 'opened' | 'out' | 'hurt' | 'snapped';
+const rareTechnique = (item: Item, tool: ToolId): RareTechnique | undefined => item.rare && rareById(item.rare.id).techniques[tool];
+
+/** `phase`: a special find gave in up to the end of a phase that is not the last one. */
+export type GripEvent = 'none' | 'moving' | 'phase' | 'opened' | 'out' | 'hurt' | 'snapped';
 
 /**
  * One tool locked on one target. The player only controls `force`; inside the right band the
  * target gives way, above it the skin gets hurt or the hair snaps. The band drops as the
  * target loosens, so holding a constant force stops working and the player has to ease off.
+ * Special finds go phase by phase instead, each with its own band.
  */
 export class Grip {
   readonly technique: Technique;
@@ -346,6 +443,14 @@ export class Grip {
   private opening = 0;
   private strain = 0;
   private clock = 0;
+  /** Seconds left of the pause between two phases. */
+  private rest = 0;
+  /** The next phase waits for the player to let go. */
+  private holding = false;
+  /** Did not hurt so far. */
+  private gentle = true;
+  /** How special finds are taken out with this tool. */
+  private readonly rare?: RareTechnique;
   /** Neighbours that come out along with the target. */
   readonly companions: Item[];
 
@@ -355,13 +460,14 @@ export class Grip {
     readonly item: Item,
   ) {
     this.technique = TECHNIQUES[tool.id]![item.kind]!;
+    this.rare = this.technique.effect === 'clean' ? rareTechnique(item, tool.id) : undefined;
     this.companions = this.findCompanions();
   }
 
   private findCompanions(): Item[] {
     const { game, tool, item } = this;
-    if (item.kind !== 'blackhead') return [];
-    const isOther = (kind: Kind, i: Item) => i !== item && kind === 'blackhead';
+    if (item.kind !== 'blackhead' || item.rare) return [];
+    const isOther = (kind: Kind, i: Item) => i !== item && kind === 'blackhead' && !i.rare;
     if (tool.id === 'fingers')
       return game.items.filter((i) => isOther(i.kind, i) && i.hp > 0 && distance(i, item) <= SQUEEZE_REACH);
     if (tool.id !== 'vacuum' || !game.upgrades.has('vacuum-double')) return [];
@@ -371,6 +477,7 @@ export class Grip {
 
   /** Small ones give in sooner. */
   private get seconds(): number {
+    if (this.rare) return this.rare.seconds;
     const { kind, r } = this.item;
     const size = kind === 'blackhead' ? lerp(0.45, 1.1, (r - 1.8) / 2.2) : kind === 'pimple' ? lerp(0.6, 1, (r - 5) / 4) : 1;
     return this.technique.seconds * size;
@@ -378,6 +485,16 @@ export class Grip {
 
   get progress(): number {
     return this.technique.effect === 'open' ? this.opening : 1 - this.item.hp;
+  }
+
+  /** Where a special find is. Null for anything ordinary, and while it is only being opened. */
+  get phase(): RarePhase | null {
+    return this.rare ? phaseOf(this.item) : null;
+  }
+
+  /** Between two phases: `rest` passes by itself, `release` waits for the player to let go. No force hurts meanwhile. */
+  get waiting(): 'rest' | 'release' | null {
+    return this.holding ? 'release' : this.rest > 0 ? 'rest' : null;
   }
 
   /** Something still needs doing before this can finish. */
@@ -393,11 +510,21 @@ export class Grip {
   }
 
   get stuck(): boolean {
-    return this.unprepared && this.progress >= UNPREPARED_LIMIT;
+    return this.unprepared && this.progress >= this.unpreparedLimit - 1e-6;
+  }
+
+  private get unpreparedLimit(): number {
+    return this.item.rare ? UNPREPARED_RARE : UNPREPARED_LIMIT;
   }
 
   get band(): [number, number] {
     const { center, width, effect } = this.technique;
+    const { phase } = this;
+    if (phase) {
+      const { bands } = this.rare!;
+      const [low, high] = bands[phase.index % bands.length];
+      return [low, high];
+    }
     const personal = (((this.item.seed * 7.3) % 1) - 0.5) * 0.14;
     const loosening = effect === 'clean' && this.technique.seconds > 1 ? this.progress * 0.2 : 0;
     const middle = center + personal - loosening;
@@ -407,14 +534,22 @@ export class Grip {
   step(force: number, dt: number): GripEvent {
     const [low, high] = this.band;
     this.clock += dt;
+    if (this.waiting) {
+      if (force < LET_GO) this.holding = false;
+      this.rest = Math.max(0, this.rest - dt);
+      return 'none';
+    }
     if (force > high) {
       if (this.tool.id === 'tweezers' && this.game.upgrades.has('tweezers-firm')) return 'none';
       this.strain += dt * (1.2 + (force - high) * 6);
       if (this.strain >= 1) {
         this.strain = -2; // time to react before it hurts again
+        this.gentle = false;
         this.game.hurt(this.item, this.technique.excess === 'snap' ? 0.35 : 0.65);
         if (this.technique.excess === 'snap') {
-          this.item.hp = 1;
+          // Of a special one, only the stretch being pulled is lost
+          const { phase } = this;
+          this.item.hp = phase ? phaseEnd(phase.index - 1, phase.count) : 1;
           return 'snapped';
         }
         return 'hurt';
@@ -433,16 +568,33 @@ export class Grip {
       this.item.open = true;
       return 'opened';
     }
-    const floor = this.unprepared ? 1 - UNPREPARED_LIMIT : 0;
+    const floor = this.unprepared ? 1 - this.unpreparedLimit : 0;
     const hp = Math.max(floor, this.item.hp - amount);
+    if (this.rare && !this.unprepared) {
+      const { pause, letGo } = rareById(this.item.rare!.id);
+      const event = this.game.advance(this.item, amount, this.tool.id);
+      if (event === 'out') this.finish();
+      if (event === 'phase') {
+        this.rest = pause;
+        this.holding = letGo;
+        this.strain = 0;
+      }
+      return event;
+    }
     if (hp <= 0.001) {
-      this.game.clean(this.item, this.tool.id);
-      for (const i of this.companions) this.game.clean(i, this.tool.id);
+      this.finish();
       return 'out';
     }
     this.item.hp = hp;
     for (const i of this.companions) i.hp = Math.min(i.hp, hp);
     return 'moving';
+  }
+
+  /** Only what comes out without having hurt counts for the run. */
+  private finish(): void {
+    for (const i of [this.item, ...this.companions])
+      if (this.gentle) this.game.extract(i, this.tool.id);
+      else this.game.clean(i, this.tool.id);
   }
 }
 
@@ -451,10 +603,12 @@ export const isHair = (kind: Kind) => HAIRS.has(kind);
 
 /**
  * Distance from an item to a stroke. Hairs can be caught by the strand or by the root: along the
- * jaw the strand hangs outside the face, where the pointer cannot go.
+ * jaw the strand hangs outside the face, where the pointer cannot go. Special finds are large enough
+ * to be caught anywhere on them, not just near the middle.
  */
-function hitDistance(item: Item, a: Point, b: Point): number {
+export function hitDistance(item: Item, a: Point, b: Point): number {
   const root = distanceToSegment(item, a, b);
+  if (item.rare && !isHair(item.kind)) return Math.max(0, root - item.r);
   return isHair(item.kind) ? Math.min(root, distanceToSegment(anchor(item), a, b)) : root;
 }
 

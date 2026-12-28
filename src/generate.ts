@@ -1,6 +1,7 @@
 import { distanceToBrow, isSkin, type Character } from './character';
 import { distance, inPolygon, lerp } from './geometry';
 import { eyeOpening } from './head';
+import { generateRares } from './rares';
 import { between, createRng, intBetween } from './rng';
 import type { Item, Kind, Point } from './types';
 
@@ -9,7 +10,8 @@ export const GENERATOR_VERSION = 3;
 
 const FACE_BOX = { x0: 185, x1: 815, y0: 280, y1: 1005 };
 
-export function generateItems(c: Character, seed: number): Item[] {
+/** Special finds go last and leave the rest untouched, so visits from before they existed can do without them. */
+export function generateItems(c: Character, seed: number, finds = true): Item[] {
   const rng = createRng(seed);
   const items: Item[] = [];
 
@@ -174,7 +176,7 @@ export function generateItems(c: Character, seed: number): Item[] {
   while (patches.length > dry) patches.splice(Math.floor(rng() * patches.length), 1);
   for (const p of patches) add('hydration', p, 38);
 
-  return items;
+  return finds ? [...items, ...generateRares(c, seed, items)] : items;
 }
 
 function bounds(points: Point[]) {

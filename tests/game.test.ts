@@ -63,7 +63,7 @@ describe('routine', () => {
 
   it('beard, pimples and ingrown hairs always need more than one tool', () => {
     for (const tool of TOOLS) {
-      const game = new Game(DON_POPI, 3);
+      const game = new Game(DON_POPI, 3, undefined, undefined, false);
       const sample = (['beard', 'mustache', 'pimple', 'ingrown'] as const).flatMap((kind) => game.items.filter((i) => i.kind === kind).slice(0, 12));
       for (const item of sample)
         for (let i = 0; i < 60 && item.hp > 0; i++) {
@@ -127,7 +127,7 @@ describe('grip', () => {
 
   it('the vacuum takes every blackhead, however deep, before it starts to hurt', () => {
     const game = new Game(DON_POPI, 1);
-    for (const item of game.items.filter((i) => i.kind === 'blackhead')) {
+    for (const item of game.items.filter((i) => i.kind === 'blackhead' && !i.rare)) {
       const grip = new Grip(game, toolById('vacuum'), item);
       for (let t = 0; t < 3 && item.hp > 0; t += DT) grip.step(suction(t), DT);
       expect(item.hp).toBe(0);
@@ -137,7 +137,7 @@ describe('grip', () => {
 
   it('every pimple can be opened right away and then squeezed', () => {
     const game = new Game(DON_POPI, 2);
-    for (const item of game.items.filter((i) => i.kind === 'pimple')) {
+    for (const item of game.items.filter((i) => i.kind === 'pimple' && !i.rare)) {
       expect(gripWell(game, 'needle', item)).toBe('opened');
       expect(gripWell(game, 'fingers', item)).toBe('out');
     }
@@ -281,7 +281,7 @@ describe('upgrades', () => {
   it('the double nozzle takes the closest blackhead too, if there is one within reach', () => {
     const gap = (a: Item, b: Item) => Math.hypot(a.x - b.x, a.y - b.y);
     const game = play('vacuum-double');
-    const blackheads = game.items.filter((i) => i.kind === 'blackhead');
+    const blackheads = game.items.filter((i) => i.kind === 'blackhead' && !i.rare);
     for (const item of blackheads) {
       const closest = blackheads.filter((i) => i !== item).sort((a, b) => gap(a, item) - gap(b, item))[0];
       const { companions } = new Grip(game, toolById('vacuum'), item);
