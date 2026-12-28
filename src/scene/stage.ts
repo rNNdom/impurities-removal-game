@@ -1463,14 +1463,15 @@ export class Stage {
   /**
    * Draws the given games, seen from the front, into 2D canvases. They can belong to anyone: whoever
    * was in front, what covers their skin, the view and any strip in place are put back afterwards.
+   * `keepFace: false` saves that work when the next thing to happen is another `load`.
    */
-  portraits(shots: { game: Game; canvas: HTMLCanvasElement }[]): void {
+  portraits(shots: { game: Game; canvas: HTMLCanvasElement }[], { keepFace = true } = {}): void {
     const current = this.game;
     const saved = { view: { ...this.view }, goal: { ...this.goal }, pointer: this.pointer, w: this.width, h: this.height, ratio: this.renderer.getPixelRatio() };
     const { framed, time, pain, kick, strip, gripPose, marks } = this;
     const smile = this.uniforms.uSmile.value;
     const gaze = this.eyes.map((e) => [e.ball, e.upper, e.lower].map((o) => o.rotation.clone()));
-    const layers = this.layers.snapshot();
+    const layers = keepFace && this.layers.snapshot();
     // Kept aside, or loading another game would throw it away
     strip?.group.removeFromParent();
     this.strip = null;
@@ -1486,11 +1487,16 @@ export class Stage {
       this.render();
       canvas.getContext('2d')!.drawImage(this.canvas, 0, 0, canvas.width, canvas.height);
     }
-    this.load(current);
+    if (keepFace) this.load(current);
     this.resize(saved.w, saved.h, saved.ratio);
     Object.assign(this.view, saved.view);
     Object.assign(this.goal, saved.goal);
     this.pointer = saved.pointer;
+    if (!layers) {
+      if (strip) this.disposeStrip(strip);
+      Object.assign(this, { framed, time, pain: 0, kick: 0 });
+      return;
+    }
     Object.assign(this, { framed, time, pain, kick, strip, marks });
     if (strip) this.head.add(strip.group);
     this.setGrip(gripPose);

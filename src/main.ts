@@ -870,6 +870,7 @@ confirmDialog.addEventListener('close', () => {
   wanted = null;
   if (confirmDialog.returnValue === 'leave' && id) beginVisit(id);
   else if (confirmDialog.returnValue === 'stay') enterGame();
+  else void drawPortraits(); // may have been interrupted
 });
 
 /** Everything is clean. The visit is paid right here, before any celebration: closing the page changes nothing. */
@@ -907,7 +908,8 @@ function showFinish(): void {
   finishDialog.scrollTop = 0;
   badge.set(coins);
   payment.show({ client: { name: client.name, thanks: client.thanks[receipt.stars] }, payment: receipt.payment, stars: receipt.stars, coins });
-  sound.paid();
+  // After a reload nothing has been touched yet, and browsers stay silent until then
+  if (!inLobby) sound.paid();
 }
 
 finishDialog.addEventListener('close', () => {
@@ -934,7 +936,7 @@ async function drawPortraits(): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 60));
     if (!inLobby || document.querySelector('dialog[open]')) break;
     const face = Object.assign(document.createElement('canvas'), { width: 340, height: 408 });
-    stage.portraits([{ game: new Game(characterOf(client), PORTRAIT_SEED), canvas: face }]);
+    stage.portraits([{ game: new Game(characterOf(client), PORTRAIT_SEED), canvas: face }], { keepFace: false }); // sitting down loads the visit again
     portraits.set(client.id, face.toDataURL('image/webp', 0.9));
     refreshLobby();
   }

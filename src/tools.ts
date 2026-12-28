@@ -28,7 +28,7 @@ export const TOOLS: Tool[] = [
   { id: 'tweezers', name: 'Pinzas', mode: 'grip', radius: 6.5, kinds: ['ingrown', 'brow', 'nose', 'ear'],
     hint: 'Agarra y tira con tensión pareja. Si tiras muy fuerte, el pelo se corta.' },
   { id: 'fingers', name: 'Dedos', mode: 'grip', radius: 6.5, kinds: ['blackhead', 'pimple'],
-    hint: 'Presiona y arrastra para apretar. Los puntos negros vecinos salen juntos.' },
+    hint: 'Presiona y arrastra para apretar. Los puntos negros que se tocan salen juntos.' },
   { id: 'extractor', name: 'Extractor', mode: 'grip', radius: 6.5, kinds: ['blackhead'],
     hint: 'Más lento que los dedos, pero más suave con la piel.' },
   { id: 'vacuum', name: 'Aspirador', mode: 'grip', radius: 6.5, kinds: ['blackhead'],

@@ -9,6 +9,9 @@ Ciclo que se busca: **atender, cobrar, mejorar, atender a alguien más difícil*
 - Pago: 100% de `pay` con 3 estrellas, 80% con 2 y 50% con 1. Propina extra del 20% de `pay` si la piel no se irritó ni una vez.
 - No se atiende a un cliente si falta una herramienta necesaria; la tarjeta dice cuál.
 - Nunca se puede quedar atascado: Nico y Marta siempre se completan con el set inicial.
+- Don Popi se abre después de completar al menos una visita con cada uno de los otros cuatro, además de tener las herramientas. Su ficha dice a quién falta atender. No aplica a quien ya jugaba antes de la etapa 1 ni a una visita en curso.
+- Cada visita se cobra una sola vez, al quedar limpia la cara. El recibo se guarda junto con las monedas, así que recargar no repite ni pierde el cobro.
+- Quien tenga `popina:save` y no `popina:profile` conserva todas las herramientas, con 0 monedas.
 - Solo hay una visita en curso. Atender a otro cliente pide confirmar que se pierde el avance.
 
 ## Clientes
