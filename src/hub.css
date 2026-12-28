@@ -387,6 +387,7 @@
 @media (max-height: 500px) and (min-width: 600px) {
   .hub-header { padding-block: 4px; gap: 16px; padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right)); }
   .pay-badge { font-size: 1rem; padding-block: 5px; }
+  .hub-header .pay-badge { margin-left: -8px; }
 
   .hub-room { display: grid; grid-template-columns: 250px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); overflow: hidden; }
   .hub-room h2 { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
