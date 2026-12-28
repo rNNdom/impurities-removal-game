@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#bcd8cd" />
+    <meta name="description" content="Limpia, afeita e hidrata la cara de Don Popi. Un juego de limpieza facial en tu navegador." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>Popina: limpieza facial</title>
+  </head>
+  <body>
+    <main id="app">
+      <section class="panel" aria-label="Progreso">
+        <header>
+          <h1>Popina</h1>
+          <p class="client">Turno de <strong id="client"></strong></p>
+        </header>
+        <div class="score">
+          <p class="left"><span id="left">0</span> <span id="left-label">por limpiar</span></p>
+          <div class="bar" id="bar" role="progressbar" aria-label="Limpieza total" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+          <p class="done"><span id="done"></span></p>
+          <p class="calm"><span>Cuidado de la piel</span> <span id="stars" class="stars" role="img"></span></p>
+        </div>
+        <ul id="goals" class="goals" aria-label="Impurezas por tipo"></ul>
+        <div class="actions">
+          <button id="save" type="button">Guardar</button>
+          <button id="sound" type="button" aria-pressed="true">Sonido</button>
+          <button id="new" type="button">Nueva cara</button>
+        </div>
+      </section>
+
+      <section class="stage" aria-label="Cara de Don Popi">
+        <canvas id="canvas"></canvas>
+        <canvas id="overlay" aria-hidden="true"></canvas>
+        <div class="zoom">
+          <button id="camera-pan" type="button" aria-pressed="false" aria-label="Mover vista" title="Mover vista (botón derecho, espacio o flechas)">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" /></svg>
+          </button>
+          <button id="camera-orbit" type="button" aria-pressed="false" aria-label="Girar vista" title="Girar vista (arrastra el fondo o Shift + flechas)">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 3v4.5h-4.5" /></svg>
+          </button>
+          <button id="zoom-in" type="button" aria-label="Acercar">+</button>
+          <button id="zoom-out" type="button" aria-label="Alejar">−</button>
+          <button id="zoom-home" type="button" aria-label="Ver toda la cara">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></svg>
+          </button>
+        </div>
+        <button id="rinse" class="rinse" type="button" hidden><i></i><span>Enjuagar</span></button>
+        <p id="toast" class="toast" role="status"></p>
+      </section>
+
+      <section class="tray" aria-label="Herramientas">
+        <p class="hint"><strong id="tool-name"></strong> <span id="tool-hint"></span></p>
+        <div id="tools" class="tools"></div>
+      </section>
+    </main>
+
+    <dialog id="confirm">
+      <h2>¿Empezar otra cara?</h2>
+      <p>Se borrará lo que llevas limpio en esta.</p>
+      <form method="dialog">
+        <button value="cancel">Seguir con esta</button>
+        <button value="ok" class="primary">Empezar otra</button>
+      </form>
+    </dialog>
+
+    <dialog id="finish">
+      <h2>¡Piel impecable!</h2>
+      <p id="finish-stars" class="stars big" role="img"></p>
+      <p id="finish-text"></p>
+      <div class="compare">
+        <figure><canvas id="before" width="400" height="480"></canvas><figcaption>Antes</figcaption></figure>
+        <figure><canvas id="after" width="400" height="480"></canvas><figcaption>Después</figcaption></figure>
+      </div>
+      <form method="dialog">
+        <button value="cancel">Admirar</button>
+        <button value="ok" class="primary">Nueva cara</button>
+      </form>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,316 @@
+import * as THREE from 'three';
+import type { Character } from '../character';
+import { EYELID, halfWidth, HEAD, headZ, ORIGIN, profile, toWorld, UNIT } from '../head';
+
+const FRONT_COLUMNS = 440;
+const BACK_COLUMNS = 72;
+const ROWS = 400;
+
+const signedPower = (v: number, p: number) => Math.sign(v) * Math.abs(v) ** p;
+
+/** Closed head mesh whose front is exactly headZ(). */
+/** `detail` below 1 gives a coarse version, enough to cast shadows. */
+export function createHeadGeometry(c: Character, detail = 1): THREE.BufferGeometry {
+  const frontColumns = Math.round(FRONT_COLUMNS * detail);
+  const backColumns = Math.round(BACK_COLUMNS * detail);
+  const rows = Math.round(ROWS * detail);
+  const columns = frontColumns + backColumns;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const faces: number[] = [];
+  const fronts: number[] = [];
+  const index: number[] = [];
+  const power = 2 / HEAD.roundness;
+  for (let row = 0; row <= rows; row++) {
+    const angle = 0.02 + (row / rows) * (Math.PI - 0.04);
+    const y = (HEAD.top + HEAD.bottom) / 2 - ((HEAD.bottom - HEAD.top) / 2) * Math.cos(angle);
+    const w = halfWidth(c, y);
+    for (let column = 0; column < columns; column++) {
+      const front = column <= frontColumns;
+      const a = front
+        ? -Math.PI / 2 + (column / frontColumns) * Math.PI
+        : Math.PI / 2 + ((column - frontColumns) / backColumns) * Math.PI;
+      const x = ORIGIN.x + w * signedPower(Math.sin(a), power);
+      const z = front ? headZ(c, x, y) : -HEAD.backDepth * profile(y) * Math.abs(Math.cos(a)) ** power;
+      const p = toWorld(x, y, z);
+      positions.push(p.x, p.y, p.z);
+      uvs.push(x / 1000, 1 - y / 1200);
+      faces.push(x, y);
+      fronts.push(front ? 1 : 0);
+      if (row === rows) continue;
+      const next = (column + 1) % columns;
+      const i = row * columns + column;
+      const j = row * columns + next;
+      index.push(i, i + columns, j, j, i + columns, j + columns);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setAttribute('aFace', new THREE.Float32BufferAttribute(faces, 2));
+  geometry.setAttribute('aFront', new THREE.Float32BufferAttribute(fronts, 1));
+  geometry.setAttribute('aBump', new THREE.BufferAttribute(new Float32Array(positions.length / 3 * 4), 4));
+  geometry.setIndex(index);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+export interface Eye {
+  /** Tinted red while the eye is dirty. */
+  white: THREE.MeshStandardMaterial;
+  root: THREE.Group;
+  ball: THREE.Object3D;
+  upper: THREE.Object3D;
+  lower: THREE.Object3D;
+}
+
+export function createEye(c: Character, index: number): Eye {
+  const { x, y } = c.eyes[index];
+  const radius = EYELID.ball * UNIT;
+  const root = new THREE.Group();
+  const p = toWorld(x, y, headZ(c, x, y));
+  root.position.set(p.x, p.y, p.z - EYELID.sink * UNIT);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#f6efe8';
+  ctx.fillRect(0, 0, 512, 512);
+  // Sphere UVs put +Z at u = 0.25 after the rotation below.
+  const [cx, cy] = [256, 256];
+  const disc = (rx: number, ry: number, fill: string) => {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, 7);
+    ctx.fill();
+  };
+  disc(43, 86, '#2c3a1c');
+  disc(39, 79, c.palette.iris);
+  ctx.strokeStyle = 'rgba(215,220,130,0.5)';
+  ctx.lineWidth = 1.5;
+  for (let i = 0; i < 60; i++) {
+    const a = (i / 60) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * 17, cy + Math.sin(a) * 34);
+    ctx.lineTo(cx + Math.cos(a) * (28 + (i % 4) * 2.5), cy + Math.sin(a) * (56 + (i % 4) * 5));
+    ctx.stroke();
+  }
+  disc(17, 34, '#0c0908');
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const white = new THREE.MeshStandardMaterial({ map, roughness: 0.08 });
+  const ball = new THREE.Group();
+  const eyeball = new THREE.Mesh(
+    new THREE.SphereGeometry(radius, 48, 32),
+    white,
+  );
+  eyeball.rotation.y = -Math.PI / 2; // texture centre faces the viewer
+  ball.add(eyeball);
+
+  const lidMaterial = new THREE.MeshStandardMaterial({ color: '#cf8a63', roughness: 0.55 });
+  const lid = (up: boolean) => {
+    const group = new THREE.Group();
+    const r = (up ? EYELID.upper : EYELID.lower) * UNIT;
+    const shell = new THREE.Mesh(
+      new THREE.SphereGeometry(r, 48, 20, 0, Math.PI * 2, up ? 0 : Math.PI / 2, Math.PI / 2),
+      lidMaterial,
+    );
+    const rim = new THREE.Mesh(
+      new THREE.TorusGeometry(r, up ? 0.03 : 0.022, 8, 48, Math.PI),
+      up ? new THREE.MeshStandardMaterial({ color: '#2a1712', roughness: 0.7 }) : lidMaterial,
+    );
+    rim.rotation.x = Math.PI / 2;
+    shell.castShadow = up;
+    group.add(shell, rim);
+    return group;
+  };
+  const upper = lid(true);
+  const lower = lid(false);
+  root.add(ball, upper, lower);
+  return { root, ball, upper, lower, white };
+}
+
+export function createEar(c: Character, index: number): THREE.Mesh {
+  const ear = c.ears[index];
+  const outline = new THREE.CatmullRomCurve3(
+    [[0, -0.12], [0.2, -0.1], [0.34, 0.0], [0.46, 0.08], [0.58, 0.0], [0.72, 0.06], [0.86, 0.2], [0.97, 0.15], [1, 0], [0.86, -0.14], [0, -0.22]]
+      .map(([r, h]) => new THREE.Vector3(r, h, 0)),
+  );
+  const points = outline.getPoints(60).map((p) => new THREE.Vector2(Math.max(0, p.x), p.y));
+  const geometry = new THREE.LatheGeometry(points, 56);
+  const skin = new THREE.Color(c.palette.skin);
+  const inner = new THREE.Color('#5a2416');
+  const colors: number[] = [];
+  const position = geometry.getAttribute('position');
+  for (let i = 0; i < position.count; i++) {
+    const r = Math.hypot(position.getX(i), position.getZ(i));
+    const front = position.getY(i) > -0.13;
+    const tint = skin.clone().lerp(inner, front ? Math.max(0, 0.85 - r * 1.9) : 0);
+    tint.lerp(new THREE.Color('#d0614a'), front ? 0.16 : 0.05);
+    colors.push(tint.r, tint.g, tint.b);
+  }
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.rotateX(Math.PI / 2);
+  // rotateX(+90°) turns the lathe axis towards the viewer.
+  geometry.scale((ear.rx + 6) * UNIT, ear.ry * UNIT, 1);
+  const mesh = new THREE.Mesh(
+    geometry,
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, side: THREE.DoubleSide }),
+  );
+  const p = toWorld(ear.x, ear.y, 0);
+  mesh.position.set(p.x, p.y, 0);
+  mesh.rotation.z = ear.x < 500 ? 0.1 : -0.1;
+  mesh.castShadow = mesh.receiveShadow = true;
+  return mesh;
+}
+
+/** Terry cloth turban wrapped over the hair. */
+export function createTowel(c: Character): THREE.Group {
+  const group = new THREE.Group();
+  const material = new THREE.MeshPhysicalMaterial({
+    color: c.palette.towel, roughness: 1, sheen: 1, sheenRoughness: 0.6, sheenColor: new THREE.Color('#ffb3a4'),
+    bumpMap: clothTexture(), bumpScale: 2.2,
+  });
+  const edge = (angle: number) => {
+    const x = Math.sin(angle) * 3.12;
+    const front = toWorld(500, c.towelLine(500 + x / UNIT), 0).y;
+    // Drops a little further behind the ears.
+    return front - Math.max(0, -Math.cos(angle)) * 0.9;
+  };
+  const columns = 180;
+  const rows = 60;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const index: number[] = [];
+  const crown = 6.05;
+  for (let row = 0; row <= rows; row++)
+    for (let column = 0; column <= columns; column++) {
+      const t = row / rows;
+      const angle = (column / columns) * Math.PI * 2;
+      const lift = Math.sin((t * Math.PI) / 2);
+      const spread = Math.max(0.001, Math.cos((t * Math.PI) / 2)) ** 0.72;
+      const fold = 0.2 * Math.abs(Math.sin(angle * 2 + t * 4.2)) ** 0.7 * Math.sin(Math.min(1, t * 5) * (Math.PI / 2)) * spread;
+      const r = spread * (1 + 0.05 * Math.sin(t * Math.PI)) + fold / 3;
+      const bottom = edge(angle);
+      positions.push(Math.sin(angle) * r * 3.2, bottom + (crown - bottom) * lift + fold * 0.4, Math.cos(angle) * r * 2.85 - 0.12);
+      uvs.push((column / columns) * 26, t * 12);
+      if (row === rows || column === columns) continue;
+      const i = row * (columns + 1) + column;
+      index.push(i, i + 1, i + columns + 1, i + 1, i + columns + 2, i + columns + 1);
+    }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(index);
+  geometry.computeVertexNormals();
+  group.add(new THREE.Mesh(geometry, material));
+
+  const rimPoints = Array.from({ length: 64 }, (_, i) => {
+    const angle = (i / 64) * Math.PI * 2;
+    return new THREE.Vector3(Math.sin(angle) * 3.17, edge(angle) + 0.2, Math.cos(angle) * 2.72 - 0.1);
+  });
+  const rim = new THREE.Mesh(
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rimPoints, true), 160, 0.27, 14, true),
+    material.clone(),
+  );
+  rim.material.bumpMap = clothTexture(60, 4);
+  group.add(rim);
+
+  // Front knot: two crossed rolls
+  for (const side of [-1, 1]) {
+    const roll = new THREE.Mesh(
+      new THREE.TubeGeometry(
+        new THREE.CatmullRomCurve3([
+          new THREE.Vector3(side * 1.5, 3.75, 2.5),
+          new THREE.Vector3(side * 0.62, 4.15, 2.88),
+          new THREE.Vector3(side * -0.1, 4.6, 2.86),
+          new THREE.Vector3(side * -0.55, 5.1, 2.35),
+          new THREE.Vector3(side * -0.75, 5.6, 1.5),
+        ]), 50, 0.34, 16),
+      rim.material,
+    );
+    group.add(roll);
+  }
+  group.traverse((o) => {
+    o.castShadow = o.receiveShadow = true;
+  });
+  return group;
+}
+
+function clothTexture(repeatX = 1, repeatY = 1): THREE.Texture {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#555';
+  ctx.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 420; i++) {
+    const v = 90 + ((i * 67) % 160);
+    ctx.strokeStyle = `rgb(${v},${v},${v})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc((i * 47.3) % 128, (i * 83.7) % 128, 3.4, i, i + 3.6);
+    ctx.stroke();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(repeatX, repeatY);
+  return texture;
+}
+
+export function createBust(c: Character): THREE.Group {
+  const group = new THREE.Group();
+  const neck = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.5, 1.85, 3.4, 48),
+    new THREE.MeshStandardMaterial({ color: c.palette.skin, roughness: 0.6 }),
+  );
+  neck.position.set(0, -4.3, -0.75);
+  const cloth = new THREE.MeshStandardMaterial({ color: '#f4f2ea', roughness: 1, bumpMap: clothTexture(18, 10), bumpScale: 2 });
+  const profilePoints = [[1.7, -4.7], [2.3, -4.95], [3.6, -5.45], [4.8, -6.1], [5.3, -7.2], [5.4, -10]];
+  const robe = new THREE.Mesh(
+    new THREE.LatheGeometry(
+      new THREE.CatmullRomCurve3(profilePoints.map(([r, y]) => new THREE.Vector3(r, y, 0))).getPoints(40)
+        .map((p) => new THREE.Vector2(p.x, p.y)).reverse(), 80),
+    cloth,
+  );
+  robe.scale.z = 0.56;
+  robe.position.z = -0.7;
+  group.add(neck, robe);
+  for (const side of [-1, 1]) {
+    const lapel = new THREE.Mesh(
+      new THREE.TubeGeometry(
+        new THREE.CatmullRomCurve3([
+          new THREE.Vector3(side * 1.75, -4.35, -1.2),
+          new THREE.Vector3(side * 1.85, -4.75, 0),
+          new THREE.Vector3(side * 1.2, -5.6, 1.15),
+          new THREE.Vector3(side * 0.1, -7.2, 1.9),
+        ]), 40, 0.36, 14),
+      cloth,
+    );
+    group.add(lapel);
+  }
+  group.traverse((o) => {
+    o.castShadow = o.receiveShadow = true;
+  });
+  return group;
+}
+
+export function createWall(): THREE.Mesh {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#dbeae4';
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillStyle = '#a4c9bc';
+  ctx.beginPath();
+  ctx.roundRect(5, 5, 246, 246, 10);
+  ctx.fill();
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(34, 24);
+  map.anisotropy = 8;
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(68, 48), new THREE.MeshStandardMaterial({ map, roughness: 0.42 }));
+  wall.position.z = -9;
+  wall.receiveShadow = true;
+  return wall;
+}

@@ -1,0 +1,60 @@
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export interface Ellipse extends Point {
+  rx: number;
+  ry: number;
+}
+
+export type Kind =
+  | 'blackhead'
+  | 'pimple'
+  | 'ingrown'
+  | 'beard'
+  | 'mustache'
+  | 'brow'
+  | 'nose'
+  | 'ear'
+  /** Dried discharge along the lashes, and grime on the eyelids. */
+  | 'crust'
+  | 'grime'
+  | 'dust'
+  | 'hydration'
+  /** The eyebrows themselves: can be shaved off, but never count towards the goal. */
+  | 'browcore';
+
+export type GoalKind = Exclude<Kind, 'browcore'>;
+
+export interface Item extends Point {
+  id: number;
+  kind: Kind;
+  /** Visual radius, or length for hairs, in world units. */
+  r: number;
+  /** Direction for hairs, rotation for everything else. */
+  angle: number;
+  /** Per-item value in [0, 1) that drives its visual variation. */
+  seed: number;
+  /** 1 = untouched, 0 = cleaned. */
+  hp: number;
+  /** Preparation: 1 = hair covered in foam, ready to shave. */
+  prep: number;
+  /** Pimples and ingrown hairs must be opened with the needle first. */
+  open: boolean;
+}
+
+export type ToolId =
+  | 'brush'
+  | 'gauze'
+  | 'foam'
+  | 'razor'
+  | 'trimmer'
+  | 'needle'
+  | 'tweezers'
+  | 'fingers'
+  | 'extractor'
+  | 'vacuum'
+  | 'strip'
+  | 'roller'
+  | 'cream';

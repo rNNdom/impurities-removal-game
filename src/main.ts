@@ -1,0 +1,818 @@
+import '@fontsource/bagel-fat-one/latin-400.css';
+import '@fontsource-variable/rubik';
+import './style.css';
+import { Sound } from './audio';
+import { DON_POPI } from './character';
+import { anchor, diagnose, Game, Grip, isHair, suction, type Problem } from './game';
+import { clamp, distance } from './geometry';
+import { Overlay, type Gauge } from './overlay';
+import { randomSeed } from './rng';
+import { Stage } from './scene/stage';
+import { isUnderStrip, stripPosition } from './strip';
+import { loadGame, loadSound, saveGame, saveSound } from './storage';
+import { GOALS, TOOLS, toolById, type Tool } from './tools';
+import type { GoalKind, Item, Point, ToolId } from './types';
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+/** Drag distance, in pixels, that goes from no force to full force. */
+const FULL_FORCE_PIXELS = 150;
+const STRIP_DRY_SECONDS = 2.2;
+/** Peeling faster than this hurts. */
+const STRIP_MIN_SECONDS = 0.45;
+
+const saved = loadGame();
+let game = saved ?? new Game(DON_POPI, randomSeed());
+let tool: Tool = TOOLS[0];
+const sound = new Sound();
+const canvas = $<HTMLCanvasElement>('canvas');
+const overlay = new Overlay($<HTMLCanvasElement>('overlay'));
+
+function createStage(): Stage {
+  try {
+    return new Stage(canvas, game);
+  } catch (error) {
+    $('toast').textContent = 'Este juego necesita WebGL 2 y tu navegador no lo tiene disponible.';
+    $('toast').classList.add('show');
+    throw error;
+  }
+}
+const stage = createStage();
+
+// --- Saving ----------------------------------------------------------------
+const saveButton = $('save');
+let saveTimer = 0;
+
+function saveNow(): void {
+  clearTimeout(saveTimer);
+  saveTimer = 0;
+  saveButton.textContent = saveGame(game) ? 'Guardado' : 'No se pudo guardar';
+}
+
+function saveSoon(): void {
+  if (saveTimer) return;
+  saveButton.textContent = 'Guardar';
+  saveTimer = window.setTimeout(saveNow, 700);
+}
+
+// --- Toast -----------------------------------------------------------------
+const toastElement = $('toast');
+let toastTimer = 0;
+function toast(text: string): void {
+  toastElement.textContent = text;
+  toastElement.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => toastElement.classList.remove('show'), 2800);
+}
+
+const PROBLEMS: Record<Problem, string> = {
+  dry: 'Está seco.',
+  clogged: 'Está llena de residuos: enjuágala.',
+  rough: 'Con cuidado: pasadas más suaves sobre el ojo.',
+  grain: 'A contrapelo irrita. Afeita hacia abajo.',
+  fast: 'Muy rápido: la navaja resbala. Baja la velocidad.',
+  dirty: 'Limpia y afeita esta zona antes de hidratarla.',
+  empty: 'Se acabó la crema del dedo. Suelta y toma más.',
+};
+
+// --- Panel -----------------------------------------------------------------
+const goalRows = new Map<GoalKind, { button: HTMLButtonElement; count: HTMLElement }>();
+let highlight: GoalKind | null = null;
+let highlightTimer = 0;
+
+for (const goal of GOALS) {
+  const li = document.createElement('li');
+  const button = document.createElement('button');
+  const name = document.createElement('span');
+  const count = document.createElement('b');
+  button.type = 'button';
+  button.title = 'Ver dónde quedan';
+  name.textContent = goal.name;
+  button.append(name, count);
+  button.addEventListener('click', () => {
+    const pending = game.items.find((i) => i.kind === goal.kind && i.hp > 0);
+    if (!pending) return;
+    selectTool(diagnose(pending).tool);
+    highlight = goal.kind;
+    clearTimeout(highlightTimer);
+    highlightTimer = window.setTimeout(() => (highlight = null), 2800);
+  });
+  li.append(button);
+  $('goals').append(li);
+  goalRows.set(goal.kind, { button, count });
+}
+
+function showStars(element: HTMLElement): void {
+  element.textContent = '★'.repeat(game.stars) + '☆'.repeat(3 - game.stars);
+  element.setAttribute('aria-label', `${game.stars} de 3 estrellas`);
+}
+
+let panelDirty = true;
+function updatePanel(): void {
+  panelDirty = false;
+  const { done, total } = game.tally();
+  const percent = Math.floor((done / total) * 100);
+  $('left').textContent = String(total - done);
+  $('done').textContent = `${done} de ${total} limpias (${percent}%)`;
+  const bar = $('bar');
+  bar.setAttribute('aria-valuenow', String(percent));
+  (bar.firstElementChild as HTMLElement).style.transform = `scaleX(${done / total})`;
+  for (const [kind, row] of goalRows) {
+    const tally = game.tally(kind);
+    row.count.textContent = `${tally.done}/${tally.total}`;
+    row.button.classList.toggle('complete', tally.done === tally.total);
+  }
+  showStars($('stars'));
+}
+
+// --- Tools -----------------------------------------------------------------
+const toolButtons = new Map<ToolId, HTMLButtonElement>();
+const icons = new Map<ToolId, HTMLCanvasElement>();
+for (const t of TOOLS) {
+  const button = document.createElement('button');
+  const icon = document.createElement('canvas');
+  button.type = 'button';
+  icon.width = 198;
+  icon.height = 222;
+  icon.setAttribute('aria-hidden', 'true');
+  icons.set(t.id, icon);
+  button.append(icon, t.name);
+  button.addEventListener('click', () => selectTool(t.id));
+  $('tools').append(button);
+  toolButtons.set(t.id, button);
+}
+stage.icons(icons);
+
+function selectTool(id: ToolId): void {
+  release();
+  tool = toolById(id);
+  stage.setTool(id);
+  setCameraTool(null);
+  for (const [key, button] of toolButtons) button.setAttribute('aria-pressed', String(key === id));
+  // Scrolls only the tray, never the page.
+  const tray = $('tools');
+  const button = toolButtons.get(id)!;
+  tray.scrollTo({ left: button.offsetLeft - tray.offsetLeft - (tray.clientWidth - button.clientWidth) / 2 });
+  updateRinse();
+}
+
+// --- Moving the camera -----------------------------------------------------
+type CameraTool = 'pan' | 'orbit';
+const CAMERA_HINTS: Record<CameraTool, [string, string]> = {
+  pan: ['Mover vista.', 'Arrastra para recorrer la cara sin perder el zoom.'],
+  orbit: ['Girar vista.', 'Arrastra para ver la cara desde otro ángulo.'],
+};
+/** While set, dragging moves the camera instead of using the tool. */
+let cameraTool: CameraTool | null = null;
+const heldKeys = new Set<string>();
+
+function setCameraTool(next: CameraTool | null): void {
+  cameraTool = next;
+  $('camera-pan').setAttribute('aria-pressed', String(next === 'pan'));
+  $('camera-orbit').setAttribute('aria-pressed', String(next === 'orbit'));
+  const [name, hint] = next ? CAMERA_HINTS[next] : [`${tool.name}.`, tool.hint];
+  $('tool-name').textContent = name;
+  $('tool-hint').textContent = hint;
+}
+
+for (const id of ['pan', 'orbit'] as const)
+  $(`camera-${id}`).addEventListener('click', () => {
+    release();
+    setCameraTool(cameraTool === id ? null : id);
+  });
+
+const ARROWS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
+let shiftHeld = false;
+window.addEventListener('keydown', (e) => {
+  shiftHeld = e.shiftKey;
+  if (document.querySelector('dialog[open]') || e.ctrlKey || e.metaKey || e.altKey) return;
+  // Space only counts over the face, so it still presses focused buttons elsewhere.
+  if (!ARROWS.includes(e.key) && !(e.key === ' ' && cursor)) return;
+  e.preventDefault();
+  heldKeys.add(e.key);
+});
+window.addEventListener('keyup', (e) => {
+  shiftHeld = e.shiftKey;
+  if (heldKeys.delete(e.key)) e.preventDefault();
+});
+window.addEventListener('blur', () => heldKeys.clear());
+
+function updateKeyboardCamera(dt: number): void {
+  const x = Number(heldKeys.has('ArrowLeft')) - Number(heldKeys.has('ArrowRight'));
+  const y = Number(heldKeys.has('ArrowUp')) - Number(heldKeys.has('ArrowDown'));
+  if (!x && !y) return;
+  if (shiftHeld) stage.orbit(x * dt * 260, y * dt * 260);
+  else stage.pan(x * dt * 620, y * dt * 620);
+}
+
+const rinseButton = $('rinse');
+const washable = (id: ToolId): id is 'razor' | 'gauze' => id === 'razor' || id === 'gauze';
+
+function updateRinse(): void {
+  rinseButton.hidden = !washable(tool.id);
+  if (!washable(tool.id)) return;
+  const amount = game.clog[tool.id];
+  (rinseButton.firstElementChild as HTMLElement).style.transform = `scaleX(${amount})`;
+  (rinseButton.lastElementChild as HTMLElement).textContent = tool.id === 'gauze' ? 'Cambiar gasa' : 'Enjuagar';
+  rinseButton.classList.toggle('full', amount >= 1);
+  stage.soil(amount);
+}
+
+rinseButton.addEventListener('click', () => {
+  game.rinse(tool.id);
+  if (tool.id === 'razor') {
+    stage.rinse();
+    sound.rinse();
+  } else sound.dab();
+  updateRinse();
+});
+
+// --- Pointer input ---------------------------------------------------------
+const touches = new Map<number, Point>();
+let cursor: Point | null = null; // screen space
+/** `pinch` is the two-finger gesture; `pan` and `orbit` are single-pointer camera drags. */
+let mode: 'idle' | 'paint' | 'grip' | 'pan' | 'orbit' | 'pinch' | 'peel' = 'idle';
+let last: Point = { x: 0, y: 0 }; // face space, previous paint position
+let lastStamp = 0;
+let pressedAt: Point = { x: 0, y: 0 }; // screen space
+let grip: Grip | null = null;
+let gripSeconds = 0;
+let gripMessage: { text: string; until: number } | null = null;
+let strip: {
+  at: Point;
+  dry: number;
+  peel: number;
+  /** Peel already done when the current drag started: letting go does not stick it back. */
+  before: number;
+  direction: number;
+  seconds: number;
+  caught: number;
+} | null = null;
+let problemShown = '';
+let clock = 0;
+
+/** A first touch waits a moment, so starting a pinch never triggers a tool by accident. */
+let waitingTouch: { start: Point; timer: number } | null = null;
+const TOUCH_DELAY_MS = 80;
+const TOUCH_SLOP_PX = 8;
+
+function beginWaitingTouch(): void {
+  if (!waitingTouch) return;
+  const { start: from, timer } = waitingTouch;
+  clearTimeout(timer);
+  waitingTouch = null;
+  press(from);
+}
+
+function cancelWaitingTouch(): void {
+  if (waitingTouch) clearTimeout(waitingTouch.timer);
+  waitingTouch = null;
+}
+
+/** Smallest reach on screen, in pixels. A mouse can aim finer than a finger. */
+const MIN_GRIP_PIXELS = window.matchMedia('(pointer: coarse)').matches ? 15 : 11;
+
+/** Radius in face units, never too small to hit on screen. */
+const reach = () => Math.max(tool.radius * (tool.mode === 'paint' ? stage.brushScale : 1), (tool.mode === 'grip' ? MIN_GRIP_PIXELS : 15) * stage.unitsPerPixel);
+
+const local = (e: PointerEvent | WheelEvent): Point => {
+  const rect = canvas.getBoundingClientRect();
+  return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+};
+
+function press(screen: Point): void {
+  const p = stage.pick(screen);
+  pressedAt = screen;
+  problemShown = '';
+  stage.dismissStrip();
+  if (strip && p && distance(strip.at, p) < 95) {
+    if (strip.dry < 1) toast('Espera a que la tira se seque.');
+    else {
+      mode = 'peel';
+      strip.before = strip.peel;
+    }
+    return;
+  }
+  if (!p) {
+    mode = 'orbit';
+    return;
+  }
+  stage.pointer = p;
+  if (tool.mode === 'strip') placeStrip(p);
+  else if (tool.mode === 'grip') startGrip(p);
+  else {
+    mode = 'paint';
+    stage.pressed = true;
+    last = p;
+    lastStamp = performance.now();
+    game.beginPaint();
+    sound.startTool(tool.id);
+    if (tool.id === 'cream') sound.dab();
+    // A plain tap counts as a tiny stroke.
+    if (tool.id !== 'trimmer') paint({ x: p.x, y: p.y + 8 }, 0.05);
+    if (!problemShown && diagnoses(tool.id) && !game.nearest(p, reach(), (kind) => tool.kinds.includes(kind))) explainMiss(p);
+  }
+}
+
+function startGrip(p: Point): void {
+  const item =
+    game.nearest(p, reach(), (kind, i) => tool.kinds.includes(kind) && !(tool.id === 'needle' && i.open)) ??
+    game.nearest(p, reach(), (kind) => tool.kinds.includes(kind));
+  if (tool.id === 'vacuum') {
+    // Keeps sucking while held, so it can slide from pore to pore
+    mode = 'grip';
+    stage.pressed = true;
+    sound.startTool('vacuum');
+  }
+  if (!item) return explainMiss(p);
+  const next = new Grip(game, tool, item);
+  if (next.redundant) return tell(item);
+  grip = next;
+  gripSeconds = 0;
+  mode = 'grip';
+  // Only from afar. Once zoomed in, the camera belongs to the player.
+  if (!stage.closeUp) stage.focus(item);
+}
+
+/** Tools that cover wide areas on purpose: pointing out every pimple on their way would only annoy. */
+const diagnoses = (id: ToolId) => !['foam', 'razor', 'roller', 'cream'].includes(id);
+
+function placeStrip(p: Point): void {
+  if (strip) return toast('Primero despega la tira que ya pusiste.');
+  if (!game.stripCatch(p).length) {
+    const near = game.nearest(p, tool.radius, (kind, i) => kind === 'blackhead' && isUnderStrip(i, p));
+    return near ? tell(near) : toast('Aquí no hay puntos negros que despegar.');
+  }
+  strip = { at: p, dry: 0, peel: 0, before: 0, direction: 1, seconds: 0, caught: 0 };
+  stage.placeStrip(p);
+  if (!stage.closeUp) stage.focusArea(p, 240);
+}
+
+function tell(item: Item): void {
+  const { title, advice } = diagnose(item);
+  toast(`${title}. ${advice}.`);
+}
+
+/** Tells the player why nothing is happening here. */
+function explainMiss(p: Point): void {
+  const other = game.nearest(p, reach(), (kind) => kind !== 'browcore' && kind !== 'hydration');
+  if (other) tell(other);
+}
+
+function paint(p: Point, dt: number): void {
+  const travel = distance(last, p);
+  const result = game.paint(tool, last, p, dt, reach());
+  const { problem, touched } = result;
+  if (travel > 0.5 && (!problem || problem === 'grain')) sound.glide(tool.id, travel / Math.max(dt, 0.004));
+  if (!problem || problem === 'grain') stage.stroke(tool.id, last, p, touched, travel);
+  if (problem === 'grain' && Math.random() < 0.1) game.hurt(p, 0.4);
+  if (problem && problemShown !== problem) {
+    problemShown = problem;
+    if (problem === 'dry') {
+      const item = game.nearest(p, tool.radius * 1.3, (kind) => tool.kinds.includes(kind) && kind !== 'browcore');
+      if (item) tell(item);
+    } else toast(problem === 'clogged' && tool.id === 'gauze' ? 'La gasa está sucia: cámbiala por una limpia.' : PROBLEMS[problem]);
+  }
+  if (touched.length || tool.id === 'roller' || tool.id === 'cream') {
+    panelDirty = true;
+    saveSoon();
+  }
+  if (washable(tool.id)) updateRinse();
+  if (tool.id === 'cream') {
+    stage.soil(game.cream);
+  }
+  last = p;
+}
+
+function release(): void {
+  mode = 'idle';
+  grip = null;
+  gripMessage = null;
+  stage.setGrip(null);
+  stage.pressed = false;
+  sound.stopTool();
+  sound.strain(null);
+  if (tool.id === 'cream') stage.soil(1);
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  canvas.setPointerCapture(e.pointerId);
+  const p = local(e);
+  touches.set(e.pointerId, p);
+  cursor = p;
+  const camera = touches.size > 1 ? 'pinch'
+    : e.button === 1 || (e.button === 2 && e.shiftKey) ? 'orbit'
+    : e.button === 2 || heldKeys.has(' ') ? 'pan'
+    : cameraTool;
+  if (camera) {
+    cancelWaitingTouch();
+    release();
+    mode = camera;
+  } else if (e.pointerType === 'touch') {
+    waitingTouch = { start: p, timer: window.setTimeout(beginWaitingTouch, TOUCH_DELAY_MS) };
+  } else press(p);
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  const p = local(e);
+  const previous = touches.get(e.pointerId);
+  if (previous) touches.set(e.pointerId, p);
+  cursor = p;
+
+  if (previous && mode === 'pinch') {
+    const other = [...touches].find(([id]) => id !== e.pointerId)?.[1];
+    if (!other) return;
+    // Two fingers: pinch to zoom, drag to move
+    stage.pan((p.x - previous.x) / 2, (p.y - previous.y) / 2);
+    const middle = stage.pick({ x: (p.x + other.x) / 2, y: (p.y + other.y) / 2 });
+    stage.zoom(distance(p, other) / Math.max(1, distance(previous, other)), middle ?? undefined);
+    return;
+  }
+  if (previous && mode === 'pan') return stage.pan(p.x - previous.x, p.y - previous.y);
+  if (waitingTouch) {
+    if (distance(waitingTouch.start, p) < TOUCH_SLOP_PX) return;
+    beginWaitingTouch();
+  }
+  if (previous && mode === 'orbit') stage.orbit(p.x - previous.x, p.y - previous.y);
+  if (mode === 'peel' && strip) {
+    const dx = p.x - pressedAt.x;
+    if (strip.peel === 0 && Math.abs(dx) > 4) strip.direction = Math.sign(dx);
+    const before = strip.peel;
+    strip.peel = clamp(strip.before + (dx * strip.direction) / 230, strip.peel, 1);
+    if (strip.peel > before) sound.glide('strip', 450);
+  }
+  if (mode === 'paint') {
+    // Coalesced events keep fast strokes continuous.
+    const events = e.getCoalescedEvents?.() ?? [];
+    const now = performance.now();
+    const steps = events.length ? events : [e];
+    const dt = Math.max(0.001, (now - lastStamp) / 1000 / steps.length);
+    lastStamp = now;
+    for (const step of steps) {
+      const at = stage.pick(local(step));
+      if (!at) continue;
+      stage.pointer = at;
+      // The trimmer acts over time instead, in update().
+      if (tool.id === 'trimmer') last = at;
+      else paint(at, dt);
+    }
+  }
+});
+
+function endPointer(e: PointerEvent): void {
+  if (e.type === 'pointerup') beginWaitingTouch(); // quick tap
+  else cancelWaitingTouch();
+  touches.delete(e.pointerId);
+  // After a pinch, the remaining finger must not start working by itself.
+  if (mode === 'pinch' && touches.size) return;
+  release();
+  if (e.pointerType !== 'mouse') cursor = null;
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('pointerleave', () => {
+  if (mode === 'idle') cursor = null;
+});
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+canvas.addEventListener(
+  'wheel',
+  (e) => {
+    e.preventDefault();
+      stage.zoom(Math.exp(-clamp(e.deltaY, -120, 120) * 0.0024), stage.pick(local(e)) ?? undefined);
+  },
+  { passive: false },
+);
+$('zoom-in').addEventListener('click', () => stage.zoom(2));
+$('zoom-out').addEventListener('click', () => stage.zoom(1 / 2));
+$('zoom-home').addEventListener('click', () => {
+  stage.home();
+});
+
+// --- Game loop -------------------------------------------------------------
+/** Lets go of pores the vacuum has moved away from and latches onto the next one it can take. */
+function slideVacuum(): void {
+  const p = cursor && stage.pick(cursor);
+  if (!p) return;
+  if (grip && distance(p, grip.item) > reach() * 2) {
+    sound.strain(null);
+    grip = null;
+    stage.setGrip(null);
+  }
+  if (grip) return;
+  const next = game.nearest(p, reach(), (kind) => kind === 'blackhead');
+  if (!next) return;
+  grip = new Grip(game, tool, next);
+  gripSeconds = 0;
+}
+
+function updateGrip(dt: number): Gauge | null {
+  if (mode === 'grip' && tool.id === 'vacuum') slideVacuum();
+  if (!grip || !cursor) return null;
+  gripSeconds += dt;
+  const drag = { x: cursor.x - pressedAt.x, y: cursor.y - pressedAt.y };
+  // Suction builds up on its own; everything else is pushed or pulled by dragging.
+  const force = tool.id === 'vacuum'
+    ? suction(gripSeconds)
+    : clamp(Math.min(0.2, gripSeconds * 0.7) + Math.hypot(drag.x, drag.y) / FULL_FORCE_PIXELS, 0, 1.15);
+  const { item } = grip;
+  const event = grip.step(force, dt);
+
+  if (event === 'out') {
+    navigator.vibrate?.(28);
+    if (tool.id === 'vacuum') {
+      sound.strain(null);
+      grip = null;
+      stage.setGrip(null);
+    } else release();
+    saveSoon();
+    return null;
+  }
+  if (event === 'opened') {
+    sound.opened();
+    navigator.vibrate?.(12);
+    stage.pain = 0.6;
+    release();
+    stage.refresh(item);
+    tell(item);
+    saveSoon();
+    return null;
+  }
+  if (event === 'snapped') {
+    sound.snap();
+    release();
+    toast('El pelo se cortó. Tira más despacio.');
+    return null;
+  }
+  if (event === 'hurt') gripMessage = { text: '¡Muy fuerte!', until: clock + 0.9 };
+  sound.strain(event === 'moving' && !isHair(item.kind) ? item : null, grip.progress);
+  if (event === 'moving') saveSoon();
+  stage.setGrip({ item, tool: tool.id, force, progress: grip.progress, drag, companions: grip.companions });
+
+  const [low, high] = grip.band;
+  const pulling = tool.id === 'tweezers';
+  let tone: Gauge['tone'] = force < low ? 'low' : force > high ? 'high' : 'good';
+  let label = {
+    low: tool.id === 'vacuum' ? 'Succionando…' : pulling ? 'Arrastra para tirar' : 'Arrastra para apretar',
+    good: pulling ? 'Así, está saliendo' : 'Así, mantén',
+    high: tool.id === 'vacuum' ? '¡Suelta!' : '¡Afloja!',
+  }[tone];
+  if (tool.id === 'needle' && tone === 'low') label = 'Arrastra suave';
+  if (grip.stuck && tone !== 'high') {
+    tone = 'stuck';
+    label = diagnose(item).advice;
+  }
+  if (gripMessage && gripMessage.until > clock) label = gripMessage.text;
+  return { at: stage.project(item), force, band: [low, high], progress: grip.progress, label, tone };
+}
+
+function updateStrip(dt: number): void {
+  if (!strip) return;
+  strip.dry = Math.min(1, strip.dry + dt / STRIP_DRY_SECONDS);
+  if (strip.peel > 0 && mode === 'peel') strip.seconds += dt;
+  stage.setStrip(strip.dry, strip.peel, strip.direction);
+
+  // Each plug comes out, stuck to the strip, as the peeling edge passes over its pore.
+  const { at, peel, direction, seconds } = strip;
+  for (const item of game.stripCatch(at)) {
+    if (stripPosition(item, at, direction) > peel) continue;
+    strip.caught++;
+    game.clean(item, 'strip');
+    navigator.vibrate?.(10);
+    saveSoon();
+  }
+  if (peel < 1) return;
+
+  const { caught } = strip;
+  const left = game.items.filter((i) => i.kind === 'blackhead' && i.hp > 0 && isUnderStrip(i, at)).length;
+  strip = null;
+  release();
+  sound.rip();
+  stage.releaseStrip();
+  if (seconds < STRIP_MIN_SECONDS) {
+    game.hurt(at);
+    toast('¡Ay! Despégala más despacio.');
+  } else
+    toast(
+      (caught === 1 ? 'Salió 1 punto negro pegado.' : `Salieron ${caught} puntos negros pegados.`) +
+      (left === 1 ? ' Quedó 1 muy profundo: usa aspirador, extractor o dedos.'
+        : left ? ` Quedaron ${left} muy profundos: usa aspirador, extractor o dedos.` : ''),
+    );
+  saveSoon();
+}
+
+let hovered: { item: Item | null; since: number } = { item: null, since: 0 };
+
+function update(dt: number): void {
+  clock += dt;
+  updateKeyboardCamera(dt);
+  const movingCamera = !!cameraTool || heldKeys.has(' ') || mode === 'pan' || mode === 'orbit' || mode === 'pinch';
+  const p = cursor && !movingCamera ? stage.pick(cursor) : null;
+  if (!grip) stage.pointer = tool.id === 'strip' && (strip || stage.showingStrip) ? null : p;
+  if (mode === 'paint' && p && tool.id === 'trimmer') {
+    last = p;
+    paint(p, dt);
+  }
+  updateStrip(dt);
+  const gauge = updateGrip(dt);
+  stage.update(dt);
+
+  overlay.clear();
+  if (highlight) {
+    const pending = game.items.filter((i) => i.kind === highlight && i.hp > 0);
+    const visible = pending.filter((i) => stage.facing(i)).map((i) => stage.project(i)).filter((q) => overlay.contains(q));
+    overlay.rings(visible, clock, visible.length > 70 ? 7 : 15);
+    // Zoom is kept, so point the way to whatever is out of view.
+    if (visible.length < pending.length) overlay.arrows(pending.map((i) => stage.project(i)).filter((q) => !overlay.contains(q)));
+  }
+  if (gauge) overlay.gauge(gauge);
+  else if (cursor && p) {
+    if (tool.id === 'strip') {
+      if (!strip && !stage.showingStrip) overlay.outline(stage.stripOutline(p));
+    } else overlay.cursor(cursor, reach() / stage.unitsPerPixel);
+    if (mode === 'idle' && diagnoses(tool.id) && !strip && !stage.showingStrip && !(tool.id === 'strip' && game.stripCatch(p).length)) {
+      const near = game.nearest(p, Math.max(5, 9 * stage.unitsPerPixel), (kind) => ['blackhead', 'pimple', 'ingrown', 'crust', 'grime'].includes(kind));
+      // Only after resting on it: with hundreds around, instant tags would flicker nonstop
+      if (near !== hovered.item) hovered = { item: near, since: clock };
+      if (near && clock - hovered.since > 0.3) overlay.tag({ at: stage.project(near), ...diagnose(near) });
+    }
+  }
+  canvas.style.cursor = mode === 'orbit' || mode === 'pan' ? 'grabbing' : cursor && !p ? 'grab' : 'none';
+}
+
+/** Share of full resolution being rendered. Drops on slow devices so the game stays fluid. */
+let quality = 1;
+let slowFrames = 0;
+let countedFrames = 0;
+
+function adaptQuality(milliseconds: number): void {
+  if (document.hidden || milliseconds > 200) return; // a paused tab says nothing about speed
+  countedFrames++;
+  if (milliseconds > 21) slowFrames++;
+  if (countedFrames < 45) return;
+  if (slowFrames > 27 && quality > 0.5) {
+    quality = Math.max(0.5, quality - 0.15);
+    resize();
+  }
+  countedFrames = slowFrames = 0;
+}
+
+let previousFrame = performance.now();
+function frame(now: number): void {
+  adaptQuality(now - previousFrame);
+  const dt = Math.min(0.04, Math.max(0.001, (now - previousFrame) / 1000));
+  previousFrame = now;
+  if (canvas.clientWidth) {
+    update(dt);
+    stage.render();
+  }
+  if (panelDirty) updatePanel();
+  requestAnimationFrame(frame);
+}
+
+function resize(): void {
+  const { width, height } = canvas.getBoundingClientRect();
+  if (!width || !height) return;
+  const ratio = Math.min(window.devicePixelRatio || 1, 2);
+  stage.resize(width, height, ratio * quality);
+  overlay.resize(width, height, ratio);
+}
+new ResizeObserver(resize).observe(canvas);
+
+// --- Rounds ----------------------------------------------------------------
+const confirmDialog = $<HTMLDialogElement>('confirm');
+const finishDialog = $<HTMLDialogElement>('finish');
+
+function attach(): void {
+  $('client').textContent = game.character.name;
+  let celebrated = game.finished;
+  game.onClean = (item, usedTool) => {
+    stage.cleaned(item, usedTool);
+    sound.cleaned(item, usedTool);
+    if (!game.finished && game.items.every((i) => i.kind !== item.kind || i.hp <= 0)) sound.goal();
+    panelDirty = true;
+    if (!celebrated && game.finished) {
+      celebrated = true;
+      finish();
+    }
+  };
+  game.onHurt = (at) => {
+    stage.hurt(at);
+    sound.hurt();
+    navigator.vibrate?.([18, 30, 18]);
+    panelDirty = true;
+    saveSoon();
+  };
+  panelDirty = true;
+}
+
+function newFace(): void {
+  release();
+  strip = null;
+  highlight = null;
+  game = new Game(DON_POPI, randomSeed());
+  stage.load(game);
+  stage.home();
+  attach();
+  selectTool(TOOLS[0].id);
+  saveNow();
+}
+
+function finish(): void {
+  const finished = game;
+  saveNow();
+  sound.fanfare();
+  stage.home();
+  stage.celebrate();
+  window.setTimeout(() => {
+    if (game !== finished) return;
+    release();
+    showFinish();
+  }, 2000);
+}
+
+function showFinish(): void {
+  const { total } = game.tally();
+  const shaved = game.items.some((i) => i.kind === 'browcore' && i.hp <= 0);
+  $('finish-text').textContent =
+    `Quitaste ${total} impurezas de la cara de ${game.character.name}` +
+    (game.damage === 0 ? ' sin irritarla ni una vez.' : game.damage === 1 ? ' y la irritaste 1 vez.' : ` y la irritaste ${game.damage} veces.`) +
+    (shaved ? ' Las cejas ya volverán a crecer.' : '');
+  showStars($('finish-stars'));
+  stage.portraits([
+    { game: new Game(game.character, game.seed), canvas: $<HTMLCanvasElement>('before') },
+    { game, canvas: $<HTMLCanvasElement>('after') },
+  ]);
+  resize();
+  finishDialog.returnValue = '';
+  finishDialog.showModal();
+}
+
+for (const dialog of [confirmDialog, finishDialog])
+  dialog.addEventListener('close', () => {
+    if (dialog.returnValue === 'ok') newFace();
+  });
+
+$('new').addEventListener('click', () => {
+  if (!game.started || game.finished) return newFace();
+  confirmDialog.returnValue = '';
+  confirmDialog.showModal();
+});
+
+saveButton.addEventListener('click', () => {
+  saveNow();
+  toast(saveButton.textContent === 'Guardado' ? 'Guardado en este navegador.' : 'Tu navegador no permite guardar.');
+});
+
+// Tools burst like a bubble, every other button knocks like a keycap. With a mouse on the way down; touch may only start audio on release.
+const knockButton = (target: EventTarget | null) => {
+  const button = target instanceof Element && target.closest('button');
+  if (!button) return;
+  const keys = [...toolButtons.values()];
+  const index = keys.indexOf(button as HTMLButtonElement);
+  if (index < 0) sound.key();
+  else sound.pick(index / (keys.length - 1));
+};
+let mouseKnocked = false;
+document.addEventListener('pointerdown', (e) => {
+  mouseKnocked = e.pointerType === 'mouse' && e.button === 0;
+  if (mouseKnocked) knockButton(e.target);
+});
+document.addEventListener('click', (e) => {
+  if (!mouseKnocked) knockButton(e.target);
+  mouseKnocked = false;
+});
+
+const soundButton = $('sound');
+function setSound(on: boolean): void {
+  sound.enabled = on;
+  if (!on) {
+    sound.stopTool();
+    sound.strain(null);
+  }
+  soundButton.setAttribute('aria-pressed', String(on));
+}
+soundButton.addEventListener('click', () => {
+  setSound(!sound.enabled);
+  saveSound(sound.enabled);
+});
+
+// Mobile browsers may kill the page without warning once it is hidden.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'hidden') return;
+  release();
+  if (saveTimer) saveNow();
+});
+window.addEventListener('pagehide', () => {
+  if (saveTimer) saveNow();
+});
+
+setSound(loadSound());
+attach();
+selectTool(TOOLS[0].id);
+resize();
+if (saved) saveButton.textContent = 'Guardado';
+else saveNow();
+requestAnimationFrame(frame);
+
+if (import.meta.env.DEV) Object.assign(window, { popina: { game: () => game, stage, anchor, selectTool, diagnose, grip: () => grip } });

@@ -1,0 +1,212 @@
+import { between, type Rng } from './rng';
+
+/**
+ * Pops and creamy sounds rendered sample by sample, from short tones whose pitch climbs as they
+ * die out and dull, low-passed noise. Anything brighter reads as paper or static.
+ */
+const TAU = Math.PI * 2;
+
+interface Bubble {
+  /** Seconds. */
+  at: number;
+  frequency: number;
+  /** How much the pitch climbs over the decay, e.g. 0.5 = half as high again. */
+  climb: number;
+  decay: number;
+  volume: number;
+}
+
+/** Mixes a bubble in. Past the end it wraps around, which keeps loops seamless. */
+function addBubble(out: Float32Array, rate: number, b: Bubble): void {
+  const start = Math.floor(b.at * rate);
+  const length = Math.floor(b.decay * 6 * rate);
+  let phase = 0;
+  for (let i = 0; i < length; i++) {
+    const t = i / rate;
+    phase += (TAU * b.frequency * (1 + b.climb * Math.min(2, t / b.decay))) / rate;
+    const envelope = (1 - Math.exp(-t / 0.0015)) * Math.exp(-t / b.decay) * (1 - i / length);
+    out[(start + i) % out.length] += Math.sin(phase) * envelope * b.volume;
+  }
+}
+
+/** Noise without its sharp top end. Runs one extra lap first so the ends of a loop meet. */
+function dullNoise(length: number, rate: number, cutoff: number, rng: Rng): Float32Array {
+  const source = Float32Array.from({ length }, () => rng() * 2 - 1);
+  const out = new Float32Array(length);
+  const k = 1 - Math.exp((-TAU * cutoff) / rate);
+  let a = 0;
+  let b = 0;
+  for (let i = 0; i < length * 2; i++) {
+    a += (source[i % length] - a) * k;
+    b += (a - b) * k;
+    out[i % length] = b;
+  }
+  return normalise(out, 1);
+}
+
+function normalise(data: Float32Array, peak: number): Float32Array {
+  let max = 1e-9;
+  for (const v of data) max = Math.max(max, Math.abs(v));
+  for (let i = 0; i < data.length; i++) data[i] *= peak / max;
+  return data;
+}
+
+/**
+ * Loop: cream being smeared. Noise alone sounds like rubbing paper; what makes it slick is a narrow
+ * resonance gliding up and down inside it, like a mouth shaping a slow "uo-uo".
+ */
+export function smearLoop(rate: number, rng: Rng): Float32Array {
+  const seconds = 3;
+  const out = new Float32Array(Math.floor(seconds * rate));
+  const source = dullNoise(out.length, rate, 500, rng);
+  let low = 0;
+  let band = 0;
+  // Two laps, keeping the second: the filter has settled and the ends of the loop meet
+  for (let i = 0; i < out.length * 2; i++) {
+    const t = (i % out.length) / out.length;
+    const glide = 0.5 + 0.32 * Math.sin(TAU * 5 * t) + 0.18 * Math.sin(TAU * 8 * t + 1.3);
+    const f = 2 * Math.sin((Math.PI * (170 + 330 * glide)) / rate);
+    low += f * band;
+    band += f * (source[i % out.length] - low - 0.16 * band);
+    // Swells as each smear spreads, thins out as it ends
+    out[i % out.length] = band * (0.45 + 0.55 * glide);
+  }
+  return normalise(out, 0.8);
+}
+
+/**
+ * "Thock": the deep, muted knock of a good mechanical keyboard. A low body that sags slightly in
+ * pitch, a couple of quickly damped woody overtones and a dull tap instead of a bright click.
+ */
+function thock(rate: number, rng: Rng, frequency: number, decay: number): Float32Array {
+  const out = new Float32Array(Math.floor(decay * 9 * rate));
+  const tap = dullNoise(out.length, rate, 900, rng);
+  for (let i = 0; i < out.length; i++) out[i] = tap[i] * 0.4 * Math.exp(-i / rate / 0.0035);
+  addBubble(out, rate, { at: 0, frequency, climb: -0.08, decay, volume: 1 });
+  addBubble(out, rate, { at: 0, frequency: frequency * 2.32, climb: -0.04, decay: decay * 0.42, volume: 0.42 });
+  addBubble(out, rate, { at: 0, frequency: frequency * 3.85, climb: 0, decay: decay * 0.2, volume: 0.2 });
+  return normalise(out, 0.85);
+}
+
+/** A small plug leaving its pore. */
+export function plip(rate: number, rng: Rng): Float32Array {
+  return thock(rate, rng, between(rng, 225, 245), 0.021);
+}
+
+/** A pimple giving in: the same knock, bigger and deeper. */
+export function splurt(rate: number, rng: Rng): Float32Array {
+  return thock(rate, rng, between(rng, 135, 150), 0.034);
+}
+
+/** A hair sliding out of its root: a breath of friction, then the knock of the release. */
+export function pluck(rate: number, rng: Rng): Float32Array {
+  const knock = thock(rate, rng, between(rng, 290, 320), 0.015);
+  const lead = Math.floor(0.03 * rate);
+  const out = new Float32Array(lead + knock.length);
+  const friction = dullNoise(out.length, rate, 1200, rng);
+  for (let i = 0; i < lead; i++) out[i] = friction[i] * 0.18 * (i / lead) ** 2;
+  out.set(knock, lead);
+  return normalise(out, 0.8);
+}
+
+/** A keycap bottoming out: every button in the interface. */
+export function key(rate: number, rng: Rng): Float32Array {
+  return thock(rate, rng, between(rng, 185, 205), 0.016);
+}
+
+/** A soap bubble bursting: small, high and gone at once. */
+export function bubble(rate: number, rng: Rng): Float32Array {
+  const out = new Float32Array(Math.floor(0.08 * rate));
+  addBubble(out, rate, { at: 0, frequency: between(rng, 760, 840), climb: 0.55, decay: 0.009, volume: 1 });
+  return normalise(out, 0.8);
+}
+
+/** A tiny dry knock: one hair cut, one grain wiped off. */
+export function tick(rate: number, rng: Rng): Float32Array {
+  return thock(rate, rng, between(rng, 330, 370), 0.008);
+}
+
+/** A wooden bar struck with a soft mallet, tuned to A3. For the little melodies. */
+export function bar(rate: number, rng: Rng): Float32Array {
+  const out = new Float32Array(Math.floor(0.6 * rate));
+  const tap = dullNoise(out.length, rate, 700, rng);
+  for (let i = 0; i < out.length; i++) out[i] = tap[i] * 0.2 * Math.exp(-i / rate / 0.005);
+  addBubble(out, rate, { at: 0, frequency: 220, climb: 0, decay: 0.085, volume: 1 });
+  addBubble(out, rate, { at: 0, frequency: 220 * 3.93, climb: 0, decay: 0.018, volume: 0.22 });
+  return normalise(out, 0.8);
+}
+
+/** Rinsing: a handful of round water drops. */
+export function rinse(rate: number, rng: Rng): Float32Array {
+  const out = new Float32Array(Math.floor(0.7 * rate));
+  const water = dullNoise(out.length, rate, 600, rng);
+  for (let i = 0; i < out.length; i++) {
+    const t = i / out.length;
+    out[i] = water[i] * 0.18 * Math.sin(Math.PI * t) ** 2;
+  }
+  for (let i = 0; i < 11; i++)
+    addBubble(out, rate, {
+      at: 0.02 + i * 0.045 + rng() * 0.02, frequency: between(rng, 230, 520), climb: 0.7, decay: between(rng, 0.012, 0.022), volume: between(rng, 0.35, 0.9),
+    });
+  return normalise(out, 0.75);
+}
+
+/** Loop: something soft gliding over skin. */
+export function glideLoop(rate: number, rng: Rng): Float32Array {
+  const out = dullNoise(Math.floor(2.5 * rate), rate, 520, rng);
+  for (let i = 0; i < out.length; i++) out[i] *= 0.8 + 0.2 * Math.sin((TAU * 6 * i) / out.length);
+  return normalise(out, 0.8);
+}
+
+/** Loop: distant, muffled air. */
+export function airLoop(rate: number, rng: Rng): Float32Array {
+  return normalise(dullNoise(Math.floor(2.5 * rate), rate, 260, rng), 0.8);
+}
+
+/** Loop: a small motor purring inside a thick case. */
+export function purrLoop(rate: number, rng: Rng): Float32Array {
+  const seconds = 1;
+  const out = dullNoise(seconds * rate, rate, 420, rng);
+  for (let i = 0; i < out.length; i++) {
+    const t = i / rate;
+    out[i] = out[i] * 0.5 * (0.5 + 0.5 * Math.sin(TAU * 54 * t)) + 0.4 * Math.sin(TAU * 108 * t) + 0.12 * Math.sin(TAU * 216 * t);
+  }
+  return normalise(out, 0.8);
+}
+
+/** Impulse of a small wooden box, which gives every knock some depth. */
+export function boxImpulse(rate: number, rng: Rng): Float32Array {
+  const out = dullNoise(Math.floor(0.13 * rate), rate, 700, rng);
+  for (let i = 0; i < out.length; i++) out[i] *= Math.exp(-i / rate / 0.022);
+  return normalise(out, 0.8);
+}
+
+/** A dab of cream landing on the skin. */
+export function dollop(rate: number, rng: Rng): Float32Array {
+  const out = new Float32Array(Math.floor(0.26 * rate));
+  const soft = dullNoise(out.length, rate, 500, rng);
+  for (let i = 0; i < out.length; i++) {
+    const t = i / rate;
+    out[i] = soft[i] * 0.4 * (1 - Math.exp(-t / 0.01)) * Math.exp(-t / 0.04);
+  }
+  addBubble(out, rate, { at: 0.006, frequency: between(rng, 180, 220), climb: 0.35, decay: 0.03, volume: 0.6 });
+  return normalise(out, 0.6);
+}
+
+/** Adhesive letting go: a run of dull crackles that ends in a knock. */
+export function peel(rate: number, rng: Rng): Float32Array {
+  const seconds = 0.3;
+  const knock = thock(rate, rng, 150, 0.03);
+  const run = Math.floor(seconds * rate);
+  const out = new Float32Array(run + knock.length);
+  const grit = dullNoise(out.length, rate, 1300, rng);
+  let level = 0;
+  for (let i = 0; i < run; i++) {
+    const t = i / run;
+    if (rng() < (90 + 200 * t) / rate) level = between(rng, 0.4, 1);
+    level *= Math.exp(-1 / rate / 0.003);
+    out[i] = grit[i] * level * 0.6 * Math.sin(Math.PI * t ** 0.7);
+  }
+  for (let i = 0; i < knock.length; i++) out[run + i] += knock[i];
+  return normalise(out, 0.85);
+}
