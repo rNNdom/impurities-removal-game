@@ -1,0 +1,63 @@
+# Etapa 1: clientes, propinas y tienda
+
+Ciclo que se busca: **atender, cobrar, mejorar, atender a alguien más difícil**. Todo local, sin cuentas ni servidor.
+
+## Reglas del juego
+
+- Se parte con Brocha, Gasa, Pinzas, Aguja y Dedos, y 0 monedas.
+- Cada visita genera una cara nueva. Se puede atender al mismo cliente cuantas veces se quiera.
+- Pago: 100% de `pay` con 3 estrellas, 80% con 2 y 50% con 1. Propina extra del 20% de `pay` si la piel no se irritó ni una vez.
+- No se atiende a un cliente si falta una herramienta necesaria; la tarjeta dice cuál.
+- Nunca se puede quedar atascado: Nico y Marta siempre se completan con el set inicial.
+- Solo hay una visita en curso. Atender a otro cliente pide confirmar que se pierde el avance.
+
+## Clientes
+
+| id | Quién | Impurezas (total aprox.) | Paga |
+| --- | --- | --- | --- |
+| `nico` | Nico, adolescente antes de su primera cita | puntos negros, espinillas, polvo (150) | 60 |
+| `marta` | Marta, camionera tras una semana de ruta | polvo abundante, ojos, puntos negros, entrecejo (180) | 80 |
+| `anselmo` | Don Anselmo, abuelo que va a conocer a su nieta | orejas y nariz muy peludas, entrecejo, piel seca, pocos puntos negros (200) | 130 |
+| `tomas` | Tomás, el novio, a una hora de la boda | barba, bigote, entrecejo, encarnados, espinillas (290) | 150 |
+| `don-popi` | Don Popi, caso extremo | todo, como hoy (~1000) | 450 |
+
+## Tienda
+
+| Artículo | Entrega | Precio | Requiere |
+| --- | --- | --- | --- |
+| Recortador | `trimmer` | 70 | |
+| Rodillo frío | `roller` | 60 | |
+| Crema | `cream` | 90 | |
+| Extractor | `extractor` | 100 | |
+| Kit de afeitado | `foam`, `razor` | 130 | |
+| Tira de poros | `strip` | 160 | |
+| Aspirador | `vacuum` | 180 | |
+| Pinzas firmes | `tweezers-firm`: el pelo ya no se corta por exceso de fuerza | 180 | Pinzas |
+| Navaja ancha | `razor-wide`: 50% más ancha y se llena a la mitad de velocidad | 220 | Navaja |
+| Tira profunda | `strip-deep`: también saca los profundos | 300 | Tira |
+| Doble boquilla | `vacuum-double`: saca también el punto negro más cercano | 320 | Aspirador |
+
+## Quién necesita qué
+
+`dust` brocha; `crust` y `grime` gasa; `beard` y `mustache` espuma y navaja; `brow` pinzas; `nose` y `ear` recortador **o** pinzas; `ingrown` aguja y pinzas; `pimple` aguja y dedos; `blackhead` dedos, extractor **o** aspirador; `hydration` crema.
+
+## Frentes de trabajo
+
+| Frente | Dueño de | No toca |
+| --- | --- | --- |
+| A. Economía | `src/economy.ts`, `src/profile.ts`, `src/clients.ts`, `src/game.ts`, `src/strip.ts` y sus tests | escena, interfaz, `character.ts` |
+| B. Personajes | `src/character.ts`, `src/generate.ts`, `src/head.ts`, `src/scene/*` y sus tests | reglas, interfaz |
+| C. Interfaz | `src/ui/*`, `src/hub.css`, página de demostración | `main.ts`, `style.css`, `index.html`, reglas, escena |
+| D. Integración (después) | `src/main.ts`, `index.html`, `src/style.css`, `src/storage.ts`, `src/audio.ts`, README | |
+
+`src/contracts.ts` es de todos y no se cambia sin avisar al coordinador.
+
+## Lo ya decidido con el usuario, que no se puede romper
+
+- La cámara es del jugador: no se mueve sola al sacar una impureza ni al cambiar de herramienta, y no se pierde el zoom.
+- No existen barro, esponja ni vapor.
+- Sonidos graves y secos ("thocky"), pops satisfactorios, elegir herramienta suena muy leve.
+- Dedos color piel. Puntos negros marrones, irregulares y nítidos.
+- La partida guardada actual (`popina:save`, Don Popi) debe poder continuarse.
+- Todo generado por código: sin modelos, imágenes ni audios externos. Nada de dependencias nuevas.
+- Textos en español neutro; código y comentarios en inglés.
