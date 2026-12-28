@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import type { Character } from '../character';
-import { EYELID, halfWidth, HEAD, headZ, ORIGIN, profile, toWorld, UNIT } from '../head';
+import type { Character, Lock } from '../character';
+import { BACK_DEPTH, halfWidth, headZ, ORIGIN, profile, ROUNDNESS, toWorld, UNIT } from '../head';
+import { noise } from './strand';
 
 const FRONT_COLUMNS = 440;
 const BACK_COLUMNS = 72;
@@ -20,10 +21,11 @@ export function createHeadGeometry(c: Character, detail = 1): THREE.BufferGeomet
   const faces: number[] = [];
   const fronts: number[] = [];
   const index: number[] = [];
-  const power = 2 / HEAD.roundness;
+  const power = 2 / ROUNDNESS;
+  const { top, bottom } = c.relief;
   for (let row = 0; row <= rows; row++) {
     const angle = 0.02 + (row / rows) * (Math.PI - 0.04);
-    const y = (HEAD.top + HEAD.bottom) / 2 - ((HEAD.bottom - HEAD.top) / 2) * Math.cos(angle);
+    const y = (top + bottom) / 2 - ((bottom - top) / 2) * Math.cos(angle);
     const w = halfWidth(c, y);
     for (let column = 0; column < columns; column++) {
       const front = column <= frontColumns;
@@ -31,7 +33,7 @@ export function createHeadGeometry(c: Character, detail = 1): THREE.BufferGeomet
         ? -Math.PI / 2 + (column / frontColumns) * Math.PI
         : Math.PI / 2 + ((column - frontColumns) / backColumns) * Math.PI;
       const x = ORIGIN.x + w * signedPower(Math.sin(a), power);
-      const z = front ? headZ(c, x, y) : -HEAD.backDepth * profile(y) * Math.abs(Math.cos(a)) ** power;
+      const z = front ? headZ(c, x, y) : -BACK_DEPTH * profile(c, y) * Math.abs(Math.cos(a)) ** power;
       const p = toWorld(x, y, z);
       positions.push(p.x, p.y, p.z);
       uvs.push(x / 1000, 1 - y / 1200);
@@ -66,10 +68,11 @@ export interface Eye {
 
 export function createEye(c: Character, index: number): Eye {
   const { x, y } = c.eyes[index];
-  const radius = EYELID.ball * UNIT;
+  const { eyelids, palette } = c;
+  const radius = eyelids.ball * UNIT;
   const root = new THREE.Group();
   const p = toWorld(x, y, headZ(c, x, y));
-  root.position.set(p.x, p.y, p.z - EYELID.sink * UNIT);
+  root.position.set(p.x, p.y, p.z - eyelids.sink * UNIT);
 
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 512;
@@ -84,9 +87,9 @@ export function createEye(c: Character, index: number): Eye {
     ctx.ellipse(cx, cy, rx, ry, 0, 0, 7);
     ctx.fill();
   };
-  disc(43, 86, '#2c3a1c');
-  disc(39, 79, c.palette.iris);
-  ctx.strokeStyle = 'rgba(215,220,130,0.5)';
+  disc(43, 86, palette.irisRim);
+  disc(39, 79, palette.iris);
+  ctx.strokeStyle = palette.irisRays;
   ctx.lineWidth = 1.5;
   for (let i = 0; i < 60; i++) {
     const a = (i / 60) * Math.PI * 2;
@@ -107,17 +110,17 @@ export function createEye(c: Character, index: number): Eye {
   eyeball.rotation.y = -Math.PI / 2; // texture centre faces the viewer
   ball.add(eyeball);
 
-  const lidMaterial = new THREE.MeshStandardMaterial({ color: '#cf8a63', roughness: 0.55 });
+  const lidMaterial = new THREE.MeshStandardMaterial({ color: palette.lid, roughness: 0.55 });
   const lid = (up: boolean) => {
     const group = new THREE.Group();
-    const r = (up ? EYELID.upper : EYELID.lower) * UNIT;
+    const r = (up ? eyelids.upper : eyelids.lower) * UNIT;
     const shell = new THREE.Mesh(
       new THREE.SphereGeometry(r, 48, 20, 0, Math.PI * 2, up ? 0 : Math.PI / 2, Math.PI / 2),
       lidMaterial,
     );
     const rim = new THREE.Mesh(
-      new THREE.TorusGeometry(r, up ? 0.03 : 0.022, 8, 48, Math.PI),
-      up ? new THREE.MeshStandardMaterial({ color: '#2a1712', roughness: 0.7 }) : lidMaterial,
+      new THREE.TorusGeometry(r, up ? c.lashes : 0.022, 8, 48, Math.PI),
+      up ? new THREE.MeshStandardMaterial({ color: palette.lash, roughness: 0.7 }) : lidMaterial,
     );
     rim.rotation.x = Math.PI / 2;
     shell.castShadow = up;
@@ -126,6 +129,8 @@ export function createEye(c: Character, index: number): Eye {
   };
   const upper = lid(true);
   const lower = lid(false);
+  upper.rotation.x = -eyelids.openUpper;
+  lower.rotation.x = eyelids.openLower;
   root.add(ball, upper, lower);
   return { root, ball, upper, lower, white };
 }
@@ -160,20 +165,75 @@ export function createEar(c: Character, index: number): THREE.Mesh {
   const p = toWorld(ear.x, ear.y, 0);
   mesh.position.set(p.x, p.y, 0);
   mesh.rotation.z = ear.x < 500 ? 0.1 : -0.1;
+  if (c.earrings) {
+    const stud = new THREE.Mesh(new THREE.SphereGeometry(0.075, 16, 12), new THREE.MeshStandardMaterial({ color: c.earrings, roughness: 0.25, metalness: 0.8 }));
+    stud.position.set(0, -ear.ry * 0.84 * UNIT, 0.12);
+    mesh.add(stud);
+  }
   mesh.castShadow = mesh.receiveShadow = true;
   return mesh;
+}
+
+/** Hair showing below the towel, on both sides, as a single mesh. */
+export function createLocks(c: Character): THREE.Mesh {
+  const positions: number[] = [];
+  const index: number[] = [];
+  for (const lock of c.locks) for (const side of [-1, 1]) growLock(lock, side, positions, index);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(index);
+  geometry.computeVertexNormals();
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: c.palette.hair, roughness: 0.5 }));
+  mesh.castShadow = mesh.receiveShadow = true;
+  return mesh;
+}
+
+/** Several thin strands side by side, ending in a point. */
+function growLock(lock: Lock, side: number, positions: number[], index: number[]): void {
+  const RINGS = 28;
+  const SIDES = 5;
+  const STRANDS = Math.round(16 + lock.radius);
+  const curve = new THREE.CatmullRomCurve3(lock.points.map((p) => {
+    const at = toWorld(ORIGIN.x + side * p.x, p.y, p.z);
+    return new THREE.Vector3(at.x, at.y, at.z);
+  }));
+  const radius = lock.radius * UNIT;
+  for (let k = 0; k < STRANDS; k++) {
+    const angle = k * 2.4;
+    const reach = Math.sqrt((k + 0.5) / STRANDS) * radius;
+    const end = 0.78 + 0.22 * noise(k + 1, lock.radius);
+    const first = positions.length / 3;
+    for (let ring = 0; ring <= RINGS; ring++) {
+      const t = ring / RINGS;
+      const center = curve.getPoint(t * end);
+      // Tight where the towel holds it, fullest a little below, gathered towards the tip
+      const gather = 0.55 + 0.45 * Math.sin(Math.min(1, t * 4) * (Math.PI / 2)) - 0.5 * t ** 1.5;
+      const wave = 0.12 * radius * Math.sin(t * 9 + k * 1.7);
+      center.x += Math.cos(angle) * reach * gather + wave;
+      center.z += Math.sin(angle) * reach * gather;
+      const thickness = radius * 0.13 * (1 - t ** 3);
+      for (let s = 0; s < SIDES; s++) {
+        const a = (s / SIDES) * Math.PI * 2;
+        positions.push(center.x + Math.cos(a) * thickness, center.y, center.z + Math.sin(a) * thickness);
+        if (ring === RINGS) continue;
+        const [i, j] = [first + ring * SIDES + s, first + ring * SIDES + ((s + 1) % SIDES)];
+        index.push(i, j, i + SIDES, j, j + SIDES, i + SIDES);
+      }
+    }
+  }
 }
 
 /** Terry cloth turban wrapped over the hair. */
 export function createTowel(c: Character): THREE.Group {
   const group = new THREE.Group();
   const material = new THREE.MeshPhysicalMaterial({
-    color: c.palette.towel, roughness: 1, sheen: 1, sheenRoughness: 0.6, sheenColor: new THREE.Color('#ffb3a4'),
+    color: c.palette.towel, roughness: 1, sheen: 1, sheenRoughness: 0.6, sheenColor: new THREE.Color(c.palette.towelSheen),
     bumpMap: clothTexture(), bumpScale: 2.2,
   });
+  const { width, knot } = c.towelStyle;
   const edge = (angle: number) => {
     const x = Math.sin(angle) * 3.12;
-    const front = toWorld(500, c.towelLine(500 + x / UNIT), 0).y;
+    const front = toWorld(500, c.towelLine(500 + (x * width) / UNIT), 0).y;
     // Drops a little further behind the ears.
     return front - Math.max(0, -Math.cos(angle)) * 0.9;
   };
@@ -216,21 +276,25 @@ export function createTowel(c: Character): THREE.Group {
   rim.material.bumpMap = clothTexture(60, 4);
   group.add(rim);
 
-  // Front knot: two crossed rolls
-  for (const side of [-1, 1]) {
-    const roll = new THREE.Mesh(
-      new THREE.TubeGeometry(
-        new THREE.CatmullRomCurve3([
-          new THREE.Vector3(side * 1.5, 3.75, 2.5),
-          new THREE.Vector3(side * 0.62, 4.15, 2.88),
-          new THREE.Vector3(side * -0.1, 4.6, 2.86),
-          new THREE.Vector3(side * -0.55, 5.1, 2.35),
-          new THREE.Vector3(side * -0.75, 5.6, 1.5),
-        ]), 50, 0.34, 16),
-      rim.material,
+  const roll = (points: number[][], radius: number) => {
+    const curve = new THREE.CatmullRomCurve3(points.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+    return new THREE.Mesh(new THREE.TubeGeometry(curve, 50, radius, 16), rim.material);
+  };
+  if (knot === 'twist') {
+    // One end twisted and thrown back over the crown
+    group.add(
+      roll([[-1.3, 3.55, 2.62], [-0.55, 4.0, 2.95], [0.1, 4.75, 2.85], [0.2, 5.6, 2.0], [0.05, 6.2, 0.6], [0, 6.1, -0.9]], 0.4),
+      roll([[1.3, 3.55, 2.62], [0.6, 3.95, 2.92], [0.1, 4.5, 2.86], [-0.25, 5.4, 2.2], [-0.2, 6.15, 0.8], [0, 6.05, -0.8]], 0.36),
     );
-    group.add(roll);
+  } else {
+    // Two crossed rolls, at the front or above one ear
+    const crossed = new THREE.Group();
+    for (const side of [-1, 1])
+      crossed.add(roll([[side * 1.5, 3.75, 2.5], [side * 0.62, 4.15, 2.88], [side * -0.1, 4.6, 2.86], [side * -0.55, 5.1, 2.35], [side * -0.75, 5.6, 1.5]], 0.34));
+    if (knot === 'side') crossed.rotation.y = 0.75;
+    group.add(crossed);
   }
+  group.scale.x = width;
   group.traverse((o) => {
     o.castShadow = o.receiveShadow = true;
   });
@@ -274,6 +338,9 @@ export function createBust(c: Character): THREE.Group {
   );
   robe.scale.z = 0.56;
   robe.position.z = -0.7;
+  const { neck: neckWidth, shoulders } = c.bust;
+  neck.scale.set(neckWidth, 1, neckWidth);
+  robe.scale.x = shoulders;
   group.add(neck, robe);
   for (const side of [-1, 1]) {
     const lapel = new THREE.Mesh(
@@ -286,6 +353,7 @@ export function createBust(c: Character): THREE.Group {
         ]), 40, 0.36, 14),
       cloth,
     );
+    lapel.scale.x = shoulders;
     group.add(lapel);
   }
   group.traverse((o) => {

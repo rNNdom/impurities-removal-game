@@ -1,6 +1,59 @@
 import { distanceToSegment, inEllipse, inPolygon, lerp, smoothClosed } from './geometry';
 import type { Ellipse, GoalKind, Point } from './types';
 
+/** A soft hill (or, with a negative height, a dent) on both sides of the face. `x` counts from the centre line. */
+export interface Bump extends Point {
+  sx: number;
+  sy: number;
+  height: number;
+}
+
+/** A wrinkle: a groove along a line, on both sides of the face. `x` counts from the centre line. */
+export interface Crease {
+  points: Point[];
+  depth: number;
+  width: number;
+}
+
+type ReliefPart =
+  | 'browRidge' | 'sockets' | 'cheeks' | 'temples' | 'noseTip' | 'noseWings' | 'nostrils'
+  | 'muzzle' | 'philtrum' | 'chinFold' | 'chin';
+
+export interface Relief {
+  /** Top and bottom of the skull, and how far it reaches forwards. */
+  top: number;
+  bottom: number;
+  depth: number;
+  bumps: Record<ReliefPart, Bump>;
+  /** Ridge of the nose: height and half width where it starts and where it ends, and the span where it fades out. */
+  bridge: { height: [number, number]; width: [number, number]; end: [number, number] };
+  /** Height of each lip and depth of the line between them. */
+  lips: { upper: number; lower: number; line: number };
+  creases: Crease[];
+}
+
+/** Eyelids are spheres sitting in their sockets, rotated open around the X axis. */
+export interface Eyelids {
+  ball: number;
+  upper: number;
+  lower: number;
+  sink: number;
+  openUpper: number;
+  openLower: number;
+}
+
+/** "r,g,b" and opacity. */
+export type Tint = [string, number];
+
+/** A lock of hair out of the towel, repeated on both sides. `x` counts from the centre line. */
+export interface Lock {
+  points: { x: number; y: number; z: number }[];
+  /** World-plane units, like the points. */
+  radius: number;
+}
+
+type Range = [number, number];
+
 /**
  * Everything that makes a character: looks, anatomy and how dirty they arrive.
  * World space is 1000 x 1200 units. New presets only need another object like DON_POPI.
@@ -10,38 +63,93 @@ export interface Character {
   name: string;
   palette: {
     skin: string;
-    skinLight: string;
-    skinShadow: string;
-    skinDeep: string;
+    lid: string;
+    /** Rim of an open pore. */
+    pore: string;
     lips: string;
+    mouthLine: string;
     hair: string;
+    lash: string;
     iris: string;
+    irisRim: string;
+    irisRays: string;
     towel: string;
-    towelShadow: string;
+    towelSheen: string;
   };
+  /** Colour painted over the skin. */
+  pigment: {
+    forehead: Tint;
+    nose: Tint;
+    cheeks: Tint;
+    sockets: Tint;
+    /** Shadow of a shaved beard. */
+    stubble: Tint;
+    spots: { count: number; size: number; tint: Tint };
+  };
+  relief: Relief;
   face: Point[];
   eyes: Ellipse[];
+  eyelids: Eyelids;
+  /** Thickness of the upper lash line, in world units. */
+  lashes: number;
   ears: Ellipse[];
+  earrings?: string;
   nostrils: Ellipse[];
   mouth: Ellipse;
   /** Each eyebrow as a polyline from the inner to the outer end. */
   brows: Point[][];
+  /** Hairs of each eyebrow: half thickness at the inner and outer end, and how loose each tuft is. */
+  browHair: { count: number; half: Range; length: Range; spread: number };
+  /** Strands of each nose and ear hair. */
+  wildStrands: number;
+  locks: Lock[];
   /** Lowest edge of the towel, i.e. where the forehead starts. */
   towelLine: (x: number) => number;
+  towelStyle: { width: number; knot: 'cross' | 'side' | 'twist' };
+  /** Width of neck and shoulders, 1 being Don Popi. */
+  bust: { neck: number; shoulders: number };
   /** Upper edge of the beard. */
   beardLine: (x: number) => number;
   mustache: Point[];
-  /** How many impurities of each kind to roll, [min, max]. */
-  amounts: Record<Exclude<GoalKind, 'hydration'>, [number, number]>;
+  /** How many impurities of each kind to roll, [min, max]. Hydration never exceeds what fits on the face. */
+  amounts: Record<GoalKind, Range>;
+  /** Minimum distance between impurities of a kind: the fewer there are, the wider it should be. */
+  gaps: Record<'pimple' | 'ingrown' | 'blackhead' | 'beard' | 'dust', number>;
+  blackheads: { radius: Range; noseShare: number };
+  hairLength: Record<'beard' | 'mustache' | 'nose' | 'ear', Range>;
 }
 
 const CENTER = 500;
 const mirror = (p: Point): Point => ({ x: 2 * CENTER - p.x, y: p.y });
 
+const both = (e: Ellipse): Ellipse[] => [{ ...e, ...mirror(e) }, e];
+
+const eyebrows = (rightSide: Range[]): Point[][] => {
+  const brow = rightSide.map(([x, y]) => ({ x, y }));
+  return [brow.map(mirror), brow];
+};
+
+/** Short hair showing under the towel from the temples to the nape. `reach` is half the width of the head there. */
+const shortHair = (reach: number, top: number, length: number): Lock[] =>
+  [45, 8, -30, -70, -112, -155, -198, -238].map((z, i) => {
+    const x = reach * (1 - Math.abs(z / 318) ** 2.4) ** (1 / 2.4);
+    // The towel hangs lower at the back
+    const y = top + Math.min(1, Math.max(0, -z) / 180) * 74;
+    const end = length * (i ? 1 : 0.8);
+    return {
+      points: [{ x: x - 14, y: y - 40, z }, { x: x + 1, y: y + end * 0.4, z }, { x: x + 3, y: y + end, z: z - 6 }],
+      radius: 23,
+    };
+  });
+
+const NONE: Range = [0, 0];
+
 function symmetricFace(rightSide: Point[]): Point[] {
   const left = rightSide.slice(1, -1).reverse().map(mirror);
   return smoothClosed([...rightSide, ...left]);
 }
+
+const POPI_EYELIDS: Eyelids = { ball: 60, upper: 66, lower: 64.2, sink: 27, openUpper: 0.5, openLower: 0.42 };
 
 const popiBrow: Point[] = [
   { x: 562, y: 428 },
@@ -56,14 +164,46 @@ export const DON_POPI: Character = {
   name: 'Don Popi',
   palette: {
     skin: '#dfa074',
-    skinLight: '#f2c197',
-    skinShadow: '#bf7b51',
-    skinDeep: '#8f5233',
+    lid: '#cf8a63',
+    pore: '#d0946c',
     lips: '#b9604f',
+    mouthLine: '#5c2620',
     hair: '#2b1d18',
+    lash: '#2a1712',
     iris: '#5f7f3a',
+    irisRim: '#2c3a1c',
+    irisRays: 'rgba(215,220,130,0.5)',
     towel: '#ee6c5b',
-    towelShadow: '#c94d40',
+    towelSheen: '#ffb3a4',
+  },
+  pigment: {
+    forehead: ['250,205,165', 0.35],
+    nose: ['214,98,74', 0.4],
+    cheeks: ['220,92,70', 0.38],
+    sockets: ['140,66,56', 0.34],
+    stubble: ['96,84,84', 0.26],
+    spots: { count: 140, size: 3, tint: ['150,80,48', 0.3] },
+  },
+  relief: {
+    top: 130,
+    bottom: 1002,
+    depth: 270,
+    bumps: {
+      browRidge: { x: 110, y: 436, sx: 95, sy: 28, height: 16 },
+      sockets: { x: 138, y: 520, sx: 66, sy: 44, height: -44 },
+      cheeks: { x: 185, y: 655, sx: 85, sy: 70, height: 20 },
+      temples: { x: 272, y: 430, sx: 50, sy: 90, height: -12 },
+      noseTip: { x: 0, y: 684, sx: 42, sy: 34, height: 34 },
+      noseWings: { x: 52, y: 702, sx: 24, sy: 22, height: 32 },
+      nostrils: { x: 32, y: 717, sx: 15, sy: 10, height: -46 },
+      muzzle: { x: 0, y: 820, sx: 120, sy: 75, height: 20 },
+      philtrum: { x: 0, y: 765, sx: 10, sy: 20, height: -5 },
+      chinFold: { x: 0, y: 895, sx: 60, sy: 14, height: -9 },
+      chin: { x: 0, y: 945, sx: 62, sy: 36, height: 28 },
+    },
+    bridge: { height: [8, 72], width: [22, 36], end: [692, 738] },
+    lips: { upper: 13, lower: 17, line: 13 },
+    creases: [],
   },
   face: symmetricFace([
     { x: 500, y: 130 },
@@ -81,6 +221,8 @@ export const DON_POPI: Character = {
     { x: 362, y: 518, rx: 66, ry: 40 },
     { x: 638, y: 518, rx: 66, ry: 40 },
   ],
+  eyelids: POPI_EYELIDS,
+  lashes: 0.03,
   ears: [
     { x: 178, y: 560, rx: 50, ry: 92 },
     { x: 822, y: 560, rx: 50, ry: 92 },
@@ -91,7 +233,12 @@ export const DON_POPI: Character = {
   ],
   mouth: { x: 500, y: 840, rx: 98, ry: 34 },
   brows: [popiBrow.map(mirror), popiBrow],
+  browHair: { count: 46, half: [13, 4], length: [20, 28], spread: 17 },
+  wildStrands: 1,
+  locks: [],
   towelLine: (x) => 292 + ((x - CENTER) / 300) ** 2 * 80,
+  towelStyle: { width: 1, knot: 'cross' },
+  bust: { neck: 1, shoulders: 1 },
   beardLine: (x) => {
     const dx = Math.abs(x - CENTER);
     if (dx < 130) return 884;
@@ -121,10 +268,327 @@ export const DON_POPI: Character = {
     crust: [24, 30],
     grime: [16, 22],
     dust: [22, 28],
+    hydration: [72, 72],
   },
+  gaps: { pimple: 34, ingrown: 28, blackhead: 8, beard: 12.5, dust: 44 },
+  blackheads: { radius: [1.8, 4], noseShare: 0.42 },
+  hairLength: { beard: [22, 32], mustache: [20, 30], nose: [18, 30], ear: [24, 40] },
 };
 
-export const CHARACTERS: Character[] = [DON_POPI];
+export const NICO: Character = {
+  ...DON_POPI,
+  id: 'nico',
+  name: 'Nico',
+  palette: {
+    skin: '#ecb793', lid: '#dfa07c', pore: '#dfa27e', lips: '#cf7a6a', mouthLine: '#7a3a30',
+    hair: '#6b3d22', lash: '#4a2a1c', iris: '#4a7fb0', irisRim: '#1d3350', irisRays: 'rgba(190,225,245,0.5)',
+    towel: '#f0b13a', towelSheen: '#ffe2a0',
+  },
+  pigment: {
+    forehead: ['255,225,195', 0.35],
+    nose: ['224,104,84', 0.36],
+    cheeks: ['232,98,82', 0.42],
+    sockets: ['170,86,72', 0.24],
+    stubble: ['96,84,84', 0],
+    spots: { count: 230, size: 3, tint: ['168,92,52', 0.38] },
+  },
+  // Soft and round: little brow, small upturned nose, full cheeks and a short chin
+  relief: {
+    top: 150,
+    bottom: 972,
+    depth: 262,
+    bumps: {
+      browRidge: { x: 110, y: 442, sx: 95, sy: 28, height: 7 },
+      sockets: { x: 136, y: 526, sx: 70, sy: 48, height: -36 },
+      cheeks: { x: 165, y: 668, sx: 90, sy: 78, height: 26 },
+      temples: { x: 262, y: 430, sx: 50, sy: 90, height: -6 },
+      noseTip: { x: 0, y: 674, sx: 38, sy: 30, height: 32 },
+      noseWings: { x: 42, y: 688, sx: 22, sy: 19, height: 24 },
+      nostrils: { x: 27, y: 703, sx: 13, sy: 9, height: -40 },
+      muzzle: { x: 0, y: 802, sx: 105, sy: 70, height: 18 },
+      philtrum: { x: 0, y: 745, sx: 10, sy: 18, height: -5 },
+      chinFold: { x: 0, y: 866, sx: 54, sy: 14, height: -8 },
+      chin: { x: 0, y: 912, sx: 58, sy: 36, height: 20 },
+    },
+    bridge: { height: [4, 50], width: [24, 34], end: [676, 722] },
+    lips: { upper: 13, lower: 18, line: 12 },
+    creases: [],
+  },
+  face: symmetricFace([
+    { x: 500, y: 150 },
+    { x: 632, y: 165 },
+    { x: 738, y: 240 },
+    { x: 780, y: 370 },
+    { x: 786, y: 500 },
+    { x: 780, y: 640 },
+    { x: 738, y: 780 },
+    { x: 654, y: 900 },
+    { x: 564, y: 962 },
+    { x: 500, y: 972 },
+  ]),
+  eyes: both({ x: 636, y: 526, rx: 70, ry: 44 }),
+  eyelids: { ball: 64, upper: 70, lower: 68.2, sink: 30, openUpper: 0.56, openLower: 0.43 },
+  lashes: 0.03,
+  ears: both({ x: 806, y: 556, rx: 50, ry: 84 }),
+  nostrils: both({ x: 527, y: 702, rx: 14, ry: 9 }),
+  mouth: { x: 500, y: 812, rx: 84, ry: 32 },
+  brows: eyebrows([[566, 436], [610, 420], [660, 410], [704, 416], [732, 436]]),
+  browHair: { count: 38, half: [8, 3], length: [16, 22], spread: 12 },
+  locks: shortHair(283, 372, 88),
+  towelLine: (x) => 300 + ((x - CENTER) / 300) ** 2 * 70,
+  towelStyle: { width: 0.96, knot: 'side' },
+  bust: { neck: 0.78, shoulders: 0.86 },
+  amounts: {
+    blackhead: [88, 96], pimple: [38, 44], ingrown: NONE, beard: NONE, mustache: NONE, brow: NONE,
+    nose: NONE, ear: NONE, crust: NONE, grime: NONE, dust: [16, 20], hydration: NONE,
+  },
+  gaps: { ...DON_POPI.gaps, pimple: 44, blackhead: 15, dust: 70 },
+  blackheads: { radius: [2.4, 4], noseShare: 0.35 },
+};
+
+export const MARTA: Character = {
+  ...DON_POPI,
+  id: 'marta',
+  name: 'Marta',
+  palette: {
+    skin: '#c98d66', lid: '#b3714f', pore: '#b57a55', lips: '#b2524c', mouthLine: '#54201d',
+    hair: '#3a2018', lash: '#1c0f0c', iris: '#7a4a24', irisRim: '#2e1a0d', irisRays: 'rgba(230,175,100,0.45)',
+    towel: '#8a63b8', towelSheen: '#dcc2ff',
+  },
+  pigment: {
+    forehead: ['236,180,136', 0.35],
+    nose: ['190,84,64', 0.28],
+    cheeks: ['205,82,68', 0.36],
+    sockets: ['112,52,46', 0.32],
+    stubble: ['96,84,84', 0],
+    spots: { count: 60, size: 2.5, tint: ['110,58,36', 0.3] },
+  },
+  // High cheekbones over a narrow jaw, flat brow and a finer nose
+  relief: {
+    top: 135,
+    bottom: 984,
+    depth: 264,
+    bumps: {
+      browRidge: { x: 110, y: 430, sx: 95, sy: 28, height: 6 },
+      sockets: { x: 137, y: 518, sx: 68, sy: 46, height: -38 },
+      cheeks: { x: 182, y: 640, sx: 78, sy: 58, height: 25 },
+      temples: { x: 268, y: 430, sx: 50, sy: 90, height: -10 },
+      noseTip: { x: 0, y: 680, sx: 36, sy: 30, height: 29 },
+      noseWings: { x: 43, y: 697, sx: 21, sy: 19, height: 25 },
+      nostrils: { x: 27, y: 712, sx: 13, sy: 9, height: -42 },
+      muzzle: { x: 0, y: 815, sx: 108, sy: 70, height: 19 },
+      philtrum: { x: 0, y: 757, sx: 10, sy: 19, height: -6 },
+      chinFold: { x: 0, y: 886, sx: 52, sy: 14, height: -9 },
+      chin: { x: 0, y: 930, sx: 50, sy: 34, height: 22 },
+    },
+    bridge: { height: [6, 60], width: [18, 29], end: [686, 730] },
+    lips: { upper: 17, lower: 22, line: 14 },
+    creases: [],
+  },
+  face: symmetricFace([
+    { x: 500, y: 135 },
+    { x: 636, y: 150 },
+    { x: 742, y: 230 },
+    { x: 786, y: 365 },
+    { x: 792, y: 500 },
+    { x: 780, y: 640 },
+    { x: 722, y: 795 },
+    { x: 630, y: 918 },
+    { x: 552, y: 974 },
+    { x: 500, y: 984 },
+  ]),
+  eyes: both({ x: 637, y: 518, rx: 69, ry: 43 }),
+  eyelids: { ball: 62.5, upper: 69, lower: 67, sink: 29, openUpper: 0.52, openLower: 0.4 },
+  lashes: 0.045,
+  ears: both({ x: 812, y: 556, rx: 44, ry: 80 }),
+  earrings: '#e2b34a',
+  nostrils: both({ x: 527, y: 711, rx: 14, ry: 9 }),
+  mouth: { x: 500, y: 832, rx: 92, ry: 38 },
+  brows: eyebrows([[560, 424], [606, 406], [660, 393], [708, 398], [746, 418]]),
+  browHair: { count: 40, half: [6, 2], length: [15, 20], spread: 8 },
+  // Behind the ears and down to the shoulders, clear of the skin being cleaned
+  locks: [
+    { points: [{ x: 246, y: 372, z: -120 }, { x: 302, y: 490, z: -130 }, { x: 318, y: 680, z: -130 }, { x: 286, y: 880, z: -110 }, { x: 262, y: 1090, z: -40 }], radius: 56 },
+  ],
+  towelLine: (x) => 286 + ((x - CENTER) / 300) ** 2 * 82,
+  towelStyle: { width: 0.98, knot: 'twist' },
+  bust: { neck: 0.76, shoulders: 0.86 },
+  amounts: {
+    blackhead: [46, 52], pimple: NONE, ingrown: NONE, beard: NONE, mustache: NONE, brow: [24, 28],
+    nose: NONE, ear: NONE, crust: [24, 28], grime: [20, 24], dust: [52, 58], hydration: NONE,
+  },
+  gaps: { ...DON_POPI.gaps, blackhead: 22, dust: 40 },
+  blackheads: { radius: [2.4, 4], noseShare: 0.35 },
+};
+
+export const ANSELMO: Character = {
+  ...DON_POPI,
+  id: 'anselmo',
+  name: 'Don Anselmo',
+  palette: {
+    skin: '#dea586', lid: '#cb8a70', pore: '#cd9176', lips: '#b3705f', mouthLine: '#6b352c',
+    hair: '#c2bcb1', lash: '#7a6258', iris: '#7f9fb5', irisRim: '#3d5262', irisRays: 'rgba(225,238,245,0.5)',
+    towel: '#2f8068', towelSheen: '#a5e0c8',
+  },
+  pigment: {
+    forehead: ['246,205,175', 0.3],
+    nose: ['208,78,66', 0.5],
+    cheeks: ['212,82,70', 0.4],
+    sockets: ['134,66,66', 0.4],
+    stubble: ['150,140,140', 0.14],
+    spots: { count: 26, size: 8, tint: ['140,84,52', 0.3] },
+  },
+  // Long and thin, with a big nose, sunken cheeks and wrinkles
+  relief: {
+    top: 130,
+    bottom: 1006,
+    depth: 268,
+    bumps: {
+      browRidge: { x: 108, y: 440, sx: 92, sy: 28, height: 20 },
+      sockets: { x: 134, y: 526, sx: 66, sy: 48, height: -50 },
+      cheeks: { x: 172, y: 628, sx: 74, sy: 44, height: 22 },
+      temples: { x: 256, y: 430, sx: 54, sy: 90, height: -20 },
+      noseTip: { x: 0, y: 704, sx: 50, sy: 40, height: 44 },
+      noseWings: { x: 60, y: 722, sx: 27, sy: 25, height: 36 },
+      nostrils: { x: 36, y: 739, sx: 17, sy: 11, height: -50 },
+      muzzle: { x: 0, y: 846, sx: 104, sy: 66, height: 14 },
+      philtrum: { x: 0, y: 790, sx: 10, sy: 20, height: -5 },
+      chinFold: { x: 0, y: 910, sx: 60, sy: 14, height: -11 },
+      chin: { x: 0, y: 956, sx: 56, sy: 32, height: 30 },
+    },
+    bridge: { height: [12, 76], width: [24, 40], end: [714, 762] },
+    lips: { upper: 7, lower: 11, line: 13 },
+    creases: [
+      // Forehead
+      { points: [{ x: 0, y: 344 }, { x: 90, y: 338 }, { x: 170, y: 350 }, { x: 225, y: 372 }], depth: 5, width: 5 },
+      { points: [{ x: 0, y: 374 }, { x: 80, y: 366 }, { x: 160, y: 374 }, { x: 215, y: 396 }], depth: 5, width: 5 },
+      // Frown
+      { points: [{ x: 26, y: 404 }, { x: 22, y: 430 }, { x: 28, y: 456 }], depth: 5, width: 5 },
+      // Crow's feet
+      { points: [{ x: 208, y: 524 }, { x: 228, y: 514 }, { x: 250, y: 500 }], depth: 5, width: 4 },
+      { points: [{ x: 210, y: 538 }, { x: 232, y: 540 }, { x: 254, y: 540 }], depth: 5, width: 4 },
+      { points: [{ x: 206, y: 552 }, { x: 226, y: 564 }, { x: 246, y: 578 }], depth: 5, width: 4 },
+      // Bags under the eyes
+      { points: [{ x: 78, y: 582 }, { x: 110, y: 604 }, { x: 150, y: 608 }, { x: 192, y: 588 }], depth: 7, width: 7 },
+      // From the nose to the mouth, and from the mouth down
+      { points: [{ x: 84, y: 716 }, { x: 108, y: 750 }, { x: 126, y: 800 }, { x: 130, y: 850 }], depth: 12, width: 9 },
+      { points: [{ x: 108, y: 874 }, { x: 112, y: 904 }, { x: 104, y: 936 }], depth: 7, width: 7 },
+    ],
+  },
+  face: symmetricFace([
+    { x: 500, y: 130 },
+    { x: 628, y: 146 },
+    { x: 728, y: 226 },
+    { x: 770, y: 360 },
+    { x: 774, y: 500 },
+    { x: 758, y: 650 },
+    { x: 718, y: 805 },
+    { x: 646, y: 930 },
+    { x: 566, y: 996 },
+    { x: 500, y: 1006 },
+  ]),
+  eyes: both({ x: 634, y: 526, rx: 66, ry: 38 }),
+  eyelids: { ball: 60, upper: 66, lower: 64.2, sink: 27, openUpper: 0.36, openLower: 0.36 },
+  lashes: 0.022,
+  ears: both({ x: 802, y: 582, rx: 64, ry: 126 }),
+  nostrils: both({ x: 536, y: 738, rx: 19, ry: 11 }),
+  mouth: { x: 500, y: 864, rx: 92, ry: 26 },
+  brows: eyebrows([[560, 440], [604, 422], [656, 410], [700, 418], [734, 442]]),
+  browHair: { count: 54, half: [16, 8], length: [26, 38], spread: 18 },
+  wildStrands: 3,
+  locks: shortHair(271, 360, 100),
+  towelLine: (x) => 280 + ((x - CENTER) / 300) ** 2 * 84,
+  towelStyle: { width: 0.94, knot: 'side' },
+  bust: { neck: 0.84, shoulders: 0.92 },
+  amounts: {
+    blackhead: [22, 28], pimple: NONE, ingrown: NONE, beard: NONE, mustache: NONE, brow: [28, 34],
+    nose: [26, 30], ear: [52, 58], crust: NONE, grime: NONE, dust: NONE, hydration: [54, 60],
+  },
+  gaps: { ...DON_POPI.gaps, blackhead: 34 },
+  blackheads: { radius: [2.6, 4], noseShare: 0.4 },
+  hairLength: { ...DON_POPI.hairLength, nose: [26, 42], ear: [34, 58] },
+};
+
+export const TOMAS: Character = {
+  ...DON_POPI,
+  id: 'tomas',
+  name: 'Tomás',
+  palette: {
+    skin: '#a26a47', lid: '#8c5638', pore: '#935d3e', lips: '#8f4a40', mouthLine: '#3d1814',
+    hair: '#17100e', lash: '#140b08', iris: '#4f2f1a', irisRim: '#1d100a', irisRays: 'rgba(190,130,75,0.4)',
+    towel: '#3b78c2', towelSheen: '#a9cdff',
+  },
+  pigment: {
+    forehead: ['205,146,104', 0.35],
+    nose: ['150,62,46', 0.26],
+    cheeks: ['160,62,48', 0.26],
+    sockets: ['74,36,30', 0.34],
+    stubble: ['48,40,42', 0.34],
+    spots: { count: 24, size: 2.5, tint: ['60,30,20', 0.35] },
+  },
+  // Square: heavy brow, wide jaw, strong chin
+  relief: {
+    top: 136,
+    bottom: 1004,
+    depth: 272,
+    bumps: {
+      browRidge: { x: 110, y: 446, sx: 98, sy: 26, height: 22 },
+      sockets: { x: 138, y: 522, sx: 66, sy: 42, height: -46 },
+      cheeks: { x: 200, y: 640, sx: 76, sy: 56, height: 20 },
+      temples: { x: 272, y: 430, sx: 50, sy: 90, height: -12 },
+      noseTip: { x: 0, y: 690, sx: 46, sy: 32, height: 34 },
+      noseWings: { x: 60, y: 707, sx: 27, sy: 23, height: 36 },
+      nostrils: { x: 36, y: 722, sx: 17, sy: 10, height: -46 },
+      muzzle: { x: 0, y: 830, sx: 124, sy: 75, height: 22 },
+      philtrum: { x: 0, y: 773, sx: 11, sy: 19, height: -6 },
+      chinFold: { x: 0, y: 902, sx: 66, sy: 13, height: -12 },
+      chin: { x: 0, y: 950, sx: 84, sy: 34, height: 32 },
+    },
+    bridge: { height: [12, 66], width: [26, 42], end: [698, 744] },
+    lips: { upper: 17, lower: 21, line: 13 },
+    creases: [],
+  },
+  face: symmetricFace([
+    { x: 500, y: 136 },
+    { x: 648, y: 150 },
+    { x: 760, y: 228 },
+    { x: 802, y: 360 },
+    { x: 806, y: 510 },
+    { x: 804, y: 680 },
+    { x: 780, y: 836 },
+    { x: 706, y: 948 },
+    { x: 600, y: 998 },
+    { x: 500, y: 1004 },
+  ]),
+  eyes: both({ x: 638, y: 520, rx: 66, ry: 38 }),
+  eyelids: { ball: 60, upper: 66, lower: 64.2, sink: 27, openUpper: 0.44, openLower: 0.38 },
+  lashes: 0.034,
+  ears: both({ x: 822, y: 556, rx: 46, ry: 84 }),
+  nostrils: both({ x: 536, y: 721, rx: 18, ry: 10 }),
+  mouth: { x: 500, y: 848, rx: 106, ry: 38 },
+  brows: eyebrows([[558, 438], [606, 422], [664, 412], [714, 416], [748, 436]]),
+  browHair: { count: 52, half: [14, 6], length: [20, 27], spread: 17 },
+  locks: shortHair(300, 376, 84),
+  towelLine: (x) => 304 + ((x - CENTER) / 300) ** 2 * 70,
+  towelStyle: { width: 1, knot: 'cross' },
+  bust: { neck: 1.12, shoulders: 1.06 },
+  beardLine: (x) => {
+    const dx = Math.abs(x - CENTER);
+    if (dx < 135) return 894;
+    return dx > 250 ? 650 : lerp(856, 650, (dx - 135) / 115);
+  },
+  mustache: DON_POPI.mustache.map((p) => ({ x: p.x, y: p.y + 6 })),
+  amounts: {
+    blackhead: NONE, pimple: [28, 34], ingrown: [20, 26], beard: [160, 176], mustache: [40, 46], brow: [24, 28],
+    nose: NONE, ear: NONE, crust: NONE, grime: NONE, dust: NONE, hydration: NONE,
+  },
+  gaps: { ...DON_POPI.gaps, pimple: 46, ingrown: 34, beard: 15 },
+  hairLength: { ...DON_POPI.hairLength, beard: [17, 25], mustache: [17, 25] },
+};
+
+export const CHARACTERS: Character[] = [NICO, MARTA, ANSELMO, TOMAS, DON_POPI];
+
+export const characterById = (id: string): Character | undefined => CHARACTERS.find((c) => c.id === id);
 
 export function distanceToBrow(c: Character, p: Point): number {
   let best = Infinity;

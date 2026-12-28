@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { Character } from '../character';
+import type { Character, Tint } from '../character';
+import { ORIGIN, UNIT } from '../head';
 import { createNoiseTexture, LAYER_AREA, type SkinLayers } from './layers';
 
 /** Soft bumps and dents that follow the tools. Those of lesions are baked in the aBump attribute. */
@@ -9,6 +10,8 @@ export interface SkinUniforms {
   uDents: { value: THREE.Vector4[] };
   uDentHeight: { value: number[] };
   uSmile: { value: number };
+  /** Where a smile lifts the skin: corner of the mouth (xy) and cheek (zw), in world units. */
+  uSmileAt: { value: THREE.Vector4 };
   uNoise: { value: THREE.Texture };
 }
 
@@ -23,6 +26,7 @@ varying float vTilt;
 uniform vec4 uDents[${TOOL_DENTS}];
 uniform float uDentHeight[${TOOL_DENTS}];
 uniform float uSmile;
+uniform vec4 uSmileAt;
 uniform sampler2D uLayerA;
 uniform sampler2D uLayerB;
 vec2 layerUv(vec2 p) {
@@ -53,10 +57,10 @@ vFront = aFront;
 vTilt = skinNormal.z;
 vec4 coatA = texture2D(uLayerA, layerUv(aFace)) * aFront;
 transformed += skinNormal * (dentHeight + smoothstep(0.2, 0.7, coatA.b) * 0.09 + coatA.a * 0.025);
-float corner = exp(-pow((abs(position.x) - 0.86) / 0.36, 2.0) - pow((position.y + 2.4) / 0.32, 2.0)) * aFront;
+float corner = exp(-pow((abs(position.x) - uSmileAt.x) / 0.36, 2.0) - pow((position.y - uSmileAt.y) / 0.32, 2.0)) * aFront;
 transformed.y += uSmile * corner * 0.32;
 transformed.x += sign(position.x) * uSmile * corner * 0.12;
-float cheek = exp(-pow((abs(position.x) - 1.7) / 0.6, 2.0) - pow((position.y + 0.7) / 0.5, 2.0)) * aFront;
+float cheek = exp(-pow((abs(position.x) - uSmileAt.z) / 0.6, 2.0) - pow((position.y - uSmileAt.w) / 0.5, 2.0)) * aFront;
 transformed += skinNormal * uSmile * cheek * 0.09;
 `;
 
@@ -143,16 +147,23 @@ const FRAGMENT_EMISSIVE = /* glsl */ `
 }
 `;
 
-export function createSkinMaterial(c: Character, layers: SkinLayers): { material: THREE.Material; uniforms: SkinUniforms } {
+export interface Skin {
+  material: THREE.MeshStandardMaterial;
+  uniforms: SkinUniforms;
+}
+
+/** One material for every character: dressSkin() gives it a face. */
+export function createSkinMaterial(layers: SkinLayers): Skin {
   const uniforms = {
     uDents: { value: Array.from({ length: TOOL_DENTS }, () => new THREE.Vector4(0, 0, 0, 1)) },
     uDentHeight: { value: new Array<number>(TOOL_DENTS).fill(0) },
     uSmile: { value: 0 },
+    uSmileAt: { value: new THREE.Vector4() },
     uLayerA: { value: layers.textures[0] },
     uLayerB: { value: layers.textures[1] },
     uNoise: { value: createNoiseTexture() },
   };
-  const material = new THREE.MeshStandardMaterial({ map: paintSkin(c), roughness: 0.55 });
+  const material = new THREE.MeshStandardMaterial({ roughness: 0.55 });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
@@ -167,6 +178,16 @@ export function createSkinMaterial(c: Character, layers: SkinLayers): { material
       .replace('#include <emissivemap_fragment>', FRAGMENT_EMISSIVE);
   };
   return { material, uniforms };
+}
+
+/** Paints a character on the skin. Returns the texture it replaces, for the caller to dispose of. */
+export function dressSkin({ material, uniforms }: Skin, c: Character): THREE.Texture | null {
+  const before = material.map;
+  material.map = paintSkin(c);
+  const { cheeks } = c.relief.bumps;
+  uniforms.uSmileAt.value.set(
+    (c.mouth.rx - 12) * UNIT, (ORIGIN.y - c.mouth.y) * UNIT, (cheeks.x - 15) * UNIT, (ORIGIN.y - cheeks.y - 15) * UNIT);
+  return before;
 }
 
 /** Skin pigment: blush, lips, stubble shadow and freckles, in face plane coordinates. */
@@ -189,32 +210,50 @@ function paintSkin(c: Character): THREE.Texture {
     ctx.fillRect(-rx, -rx, rx * 2, rx * 2);
     ctx.restore();
   };
-  glow(500, 370, 280, 110, '250,205,165', 0.35);
-  glow(500, 690, 100, 70, '214,98,74', 0.4);
+  const { pigment, mouth } = c;
+  const { cheeks, sockets, nostrils, noseTip } = c.relief.bumps;
+  const tinted = (x: number, y: number, rx: number, ry: number, [color, alpha]: Tint, share = 1) =>
+    glow(x, y, rx, ry, color, alpha * share);
+  tinted(500, 370, 280, 110, pigment.forehead);
+  tinted(500, noseTip.y + 6, 100, 70, pigment.nose);
   for (const side of [-1, 1]) {
-    glow(500 + side * 200, 665, 125, 95, '220,92,70', 0.38);
-    glow(500 + side * 138, 525, 105, 66, '140,66,56', 0.34);
-    glow(500 + side * 32, 720, 17, 12, '40,12,8', 0.95);
-    glow(500 + side * 210, 820, 130, 130, '96,84,84', 0.24);
+    tinted(500 + side * (cheeks.x + 15), cheeks.y + 10, 125, 95, pigment.cheeks);
+    tinted(500 + side * sockets.x, sockets.y + 5, 105, 66, pigment.sockets);
+    glow(500 + side * nostrils.x, nostrils.y + 3, 17, 12, '40,12,8', 0.95);
+    tinted(500 + side * 210, mouth.y - 20, 130, 130, pigment.stubble, 0.92);
   }
-  glow(500, 925, 200, 90, '96,84,84', 0.26);
-  glow(500, 775, 130, 38, '96,84,84', 0.18);
-  for (let i = 0; i < 140; i++) {
+  tinted(500, mouth.y + 85, 200, 90, pigment.stubble);
+  tinted(500, mouth.y - 65, 130, 38, pigment.stubble, 0.7);
+  const { count, size, tint } = pigment.spots;
+  for (let i = 0; i < count; i++) {
     const a = Math.sin(i * 127.1) * 43758.5;
     const b = Math.sin(i * 311.7) * 24634.6;
-    glow(280 + (a - Math.floor(a)) * 440, 560 + (b - Math.floor(b)) * 160, 3 + (i % 3), 3 + (i % 3), '150,80,48', 0.3);
+    const r = size + (i % 3);
+    tinted(280 + (a - Math.floor(a)) * 440, 560 + (b - Math.floor(b)) * 160, r, r, tint);
   }
+  // The bottom of a wrinkle is a little darker than the light alone would make it
+  ctx.filter = 'blur(3px)';
+  ctx.lineCap = ctx.lineJoin = 'round';
+  for (const { points, depth, width } of c.relief.creases)
+    for (const side of [-1, 1]) {
+      ctx.strokeStyle = `rgba(120,50,38,${depth * 0.022})`;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      for (const p of points) ctx.lineTo(500 + side * p.x, p.y);
+      ctx.stroke();
+    }
   // Lips
-  const { x, y, rx } = c.mouth;
+  const { x, y, rx } = mouth;
+  const [w, h] = [rx / 98, mouth.ry / 34];
   ctx.filter = 'blur(2px)'; // ignored where unsupported: only the lip edge gets crisper
   ctx.fillStyle = palette.lips;
   ctx.beginPath();
   ctx.moveTo(x - rx, y);
-  ctx.bezierCurveTo(x - 58, y - 22, x - 26, y - 32, x, y - 22);
-  ctx.bezierCurveTo(x + 26, y - 32, x + 58, y - 22, x + rx, y);
-  ctx.bezierCurveTo(x + 60, y + 40, x - 60, y + 40, x - rx, y);
+  ctx.bezierCurveTo(x - 58 * w, y - 22 * h, x - 26 * w, y - 32 * h, x, y - 22 * h);
+  ctx.bezierCurveTo(x + 26 * w, y - 32 * h, x + 58 * w, y - 22 * h, x + rx, y);
+  ctx.bezierCurveTo(x + 60 * w, y + 40 * h, x - 60 * w, y + 40 * h, x - rx, y);
   ctx.fill();
-  ctx.strokeStyle = '#5c2620';
+  ctx.strokeStyle = palette.mouthLine;
   ctx.lineWidth = 5;
   ctx.lineCap = 'round';
   ctx.beginPath();

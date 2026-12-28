@@ -43,44 +43,50 @@ export function generateItems(c: Character, seed: number): Item[] {
   scatter(
     amount('pimple'),
     anywhere,
-    (p) => farFrom(p, 34, blemishes) && isSkin(c, p, 11),
+    (p) => farFrom(p, c.gaps.pimple, blemishes) && isSkin(c, p, 11),
     (p) => add('pimple', p, between(rng, 5, 9)),
   );
   scatter(
     amount('ingrown'),
     anywhere,
-    (p) => (inBeard(p) || rng() < 0.12) && farFrom(p, 28, blemishes) && isSkin(c, p, 10),
+    (p) => (inBeard(p) || rng() < 0.12) && farFrom(p, c.gaps.ingrown, blemishes) && isSkin(c, p, 10),
     (p) => add('ingrown', p, between(rng, 5, 7)),
   );
   // Blackheads favour the T-zone: most rolls land on the nose, the rest anywhere.
+  const noseEnd = c.nostrils[0].y;
+  const [smallest, biggest] = c.blackheads.radius;
   scatter(
     amount('blackhead'),
-    () => (rng() < 0.42 ? { x: between(rng, 400, 600), y: between(rng, 560, 740) } : anywhere()),
-    (p) => farFrom(p, 8, ['blackhead']) && farFrom(p, 15, ['pimple', 'ingrown']) && isSkin(c, p, 4),
+    () => (rng() < c.blackheads.noseShare ? { x: between(rng, 400, 600), y: between(rng, noseEnd - 156, noseEnd + 24) } : anywhere()),
+    (p) => farFrom(p, c.gaps.blackhead, ['blackhead']) && farFrom(p, 15, ['pimple', 'ingrown']) && isSkin(c, p, 4),
     // Mostly tiny, with the odd big one to look forward to
-    (p) => add('blackhead', p, 1.8 + 2.2 * rng() ** 2),
+    (p) => add('blackhead', p, smallest + (biggest - smallest) * rng() ** 2),
   );
 
   // --- Hair ----------------------------------------------------------------
   scatter(
     amount('beard'),
     anywhere,
-    (p) => inBeard(p) && farFrom(p, 12.5, ['beard']) && isSkin(c, p, 8),
-    (p) => add('beard', p, between(rng, 22, 32), Math.PI / 2 - ((p.x - 500) / 300) * 0.5 + between(rng, -0.3, 0.3)),
+    (p) => inBeard(p) && farFrom(p, c.gaps.beard, ['beard']) && isSkin(c, p, 8),
+    (p) => add('beard', p, between(rng, ...c.hairLength.beard), Math.PI / 2 - ((p.x - 500) / 300) * 0.5 + between(rng, -0.3, 0.3)),
   );
+  const mustache = bounds(c.mustache);
   scatter(
     amount('mustache'),
-    () => ({ x: between(rng, 365, 635), y: between(rng, 744, 830) }),
+    () => ({ x: between(rng, mustache.x0 - 5, mustache.x1 + 5), y: between(rng, mustache.y0 - 4, mustache.y1 + 4) }),
     (p) => inPolygon(p, c.mustache) && isSkin(c, p) && farFrom(p, 7, ['mustache']),
-    (p) => add('mustache', p, between(rng, 20, 30), Math.PI / 2 - ((p.x - 500) / 130) * 0.8 + between(rng, -0.2, 0.2)),
+    (p) => add('mustache', p, between(rng, ...c.hairLength.mustache), Math.PI / 2 - ((p.x - 500) / 130) * 0.8 + between(rng, -0.2, 0.2)),
   );
   // Stray eyebrow hairs: a monobrow plus fuzz hugging each eyebrow.
+  const brows = bounds(c.brows.flat());
+  const innerGap = Math.abs(c.brows[0][0].x - 500) - 24;
+  const innerY = c.brows[0][0].y;
   scatter(
     amount('brow'),
     () =>
       rng() < 0.45
-        ? { x: between(rng, 462, 538), y: between(rng, 405, 445) }
-        : { x: between(rng, 250, 750), y: between(rng, 355, 460) },
+        ? { x: between(rng, 500 - innerGap, 500 + innerGap), y: between(rng, innerY - 23, innerY + 17) }
+        : { x: between(rng, brows.x0 - 12, brows.x1 + 12), y: between(rng, brows.y0 - 39, brows.y1 + 28) },
     (p) => isSkin(c, p) && distanceToBrow(c, p) < 60 && farFrom(p, 8, ['brow']),
     (p) => add('brow', p, between(rng, 13, 20), -Math.PI / 2 + ((p.x - 500) / 250) * 0.9 + between(rng, -0.4, 0.4)),
   );
@@ -88,30 +94,32 @@ export function generateItems(c: Character, seed: number): Item[] {
   for (let i = 0; i < noseHairs; i++) {
     const n = c.nostrils[i % c.nostrils.length];
     const p = { x: n.x + between(rng, -12, 12), y: n.y + between(rng, -2, 5) };
-    add('nose', p, between(rng, 18, 30), Math.PI / 2 + between(rng, -0.45, 0.45));
+    add('nose', p, between(rng, ...c.hairLength.nose), Math.PI / 2 + between(rng, -0.45, 0.45));
   }
   const earHairs = amount('ear');
   for (let i = 0; i < earHairs; i++) {
     const side = i % c.ears.length;
     const ear = c.ears[side];
     const outwards = ear.x < 500 ? Math.PI : 0;
-    const p = { x: ear.x + between(rng, -12, 12), y: ear.y + between(rng, -26, 34) };
-    add('ear', p, between(rng, 24, 40), outwards + between(rng, -0.7, 0.7));
+    const size = ear.ry / 92;
+    const p = { x: ear.x + between(rng, -12, 12) * size, y: ear.y + between(rng, -26, 34) * size };
+    add('ear', p, between(rng, ...c.hairLength.ear), outwards + between(rng, -0.7, 0.7));
   }
 
   for (const brow of c.brows) {
-    for (let i = 0; i < 46; i++) {
-      const t = (i / 46) * (brow.length - 1);
+    const { count, half: [inner, outer], length } = c.browHair;
+    for (let i = 0; i < count; i++) {
+      const t = (i / count) * (brow.length - 1);
       const a = brow[Math.floor(t)];
       const b = brow[Math.floor(t) + 1];
-      const half = lerp(13, 4, i / 46);
+      const half = lerp(inner, outer, i / count);
       const p = {
         x: lerp(a.x, b.x, t % 1),
         y: lerp(a.y, b.y, t % 1) + between(rng, -half, half),
       };
       const outwards = brow[0].x < 500 ? Math.PI : 0;
-      const tilt = lerp(0.95, -0.35, i / 46) * (outwards ? 1 : -1);
-      add('browcore', p, between(rng, 20, 28), outwards + tilt + between(rng, -0.15, 0.15));
+      const tilt = lerp(0.95, -0.35, i / count) * (outwards ? 1 : -1);
+      add('browcore', p, between(rng, ...length), outwards + tilt + between(rng, -0.15, 0.15));
     }
   }
 
@@ -119,7 +127,7 @@ export function generateItems(c: Character, seed: number): Item[] {
   scatter(
     amount('dust'),
     anywhere,
-    (p) => farFrom(p, 44, ['dust']) && isSkin(c, p, 14),
+    (p) => farFrom(p, c.gaps.dust, ['dust']) && isSkin(c, p, 14),
     (p) => add('dust', p, between(rng, 15, 25)),
   );
   // --- Eyes ----------------------------------------------------------------
@@ -155,11 +163,22 @@ export function generateItems(c: Character, seed: number): Item[] {
     },
   );
 
-  // --- Dry skin, on a hex grid so hydration covers the whole face -----------
+  // --- Dry skin, on a hex grid so it can cover the whole face ---------------
   const step = 64;
+  const patches: Point[] = [];
   for (let row = 0, y = 312; y < 1000; row++, y += step * 0.87)
-    for (let x = 180 + (row % 2) * (step / 2); x < 830; x += step)
-      if (isSkin(c, { x, y }, 5)) add('hydration', { x, y }, 38);
+    for (let x = 180 + (row % 2) * (step / 2); x < 830; x += step) if (isSkin(c, { x, y }, 5)) patches.push({ x, y });
+  const [fewest] = c.amounts.hydration;
+  // Only rolls when there is something to choose: a face that is dry all over takes every patch
+  const dry = fewest >= patches.length ? patches.length : amount('hydration');
+  while (patches.length > dry) patches.splice(Math.floor(rng() * patches.length), 1);
+  for (const p of patches) add('hydration', p, 38);
 
   return items;
+}
+
+function bounds(points: Point[]) {
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
 }

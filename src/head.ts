@@ -1,5 +1,5 @@
-import type { Character } from './character';
-import { clamp, lerp } from './geometry';
+import type { Bump, Character, Crease } from './character';
+import { clamp, distance, lerp } from './geometry';
 import type { Item, Point } from './types';
 
 /**
@@ -15,83 +15,119 @@ export interface Vec3 {
 /** World units per plane unit. World is centred on the face, Y up, Z towards the viewer. */
 export const UNIT = 0.01;
 export const ORIGIN = { x: 500, y: 600 };
-export const HEAD = { top: 130, bottom: 1002, frontDepth: 270, backDepth: 320, roundness: 2.4 };
+export const BACK_DEPTH = 320;
+export const ROUNDNESS = 2.4;
 /** Ears are flat enough to treat them as a plane at this depth. */
 export const EAR_Z = 6;
-/** Eyelids are spheres sitting in their sockets, rotated open around the X axis. */
-export const EYELID = { ball: 60, upper: 66, lower: 64.2, sink: 27, openUpper: 0.5, openLower: 0.42 };
 
 const smooth = (a: number, b: number, v: number) => {
   const t = clamp((v - a) / (b - a), 0, 1);
   return t * t * (3 - 2 * t);
 };
 
-const widthTables = new WeakMap<Character, Float64Array>();
+interface Shape {
+  /** Half width of the face at every height, from the top of the skull. */
+  widths: Float64Array;
+  bumps: Bump[];
+  creases: (Crease & { x0: number; x1: number; y0: number; y1: number })[];
+}
 
-/** Half width of the face at height y, read from its outline. */
-export function halfWidth(c: Character, y: number): number {
-  let table = widthTables.get(c);
-  if (!table) {
-    table = new Float64Array(HEAD.bottom - HEAD.top + 1);
-    for (let i = 0; i < table.length; i++) {
-      const level = HEAD.top + i + 0.001;
+const shapes = new WeakMap<Character, Shape>();
+
+/** What headZ needs from a character, worked out once: it runs hundreds of thousands of times per face. */
+function shapeOf(c: Character): Shape {
+  let shape = shapes.get(c);
+  if (!shape) {
+    const { top, bottom, bumps, creases } = c.relief;
+    const widths = new Float64Array(bottom - top + 1);
+    for (let i = 0; i < widths.length; i++) {
+      const level = top + i + 0.001;
       for (let k = 0; k < c.face.length; k++) {
         const a = c.face[k];
         const b = c.face[(k + 1) % c.face.length];
         if (a.y > level === b.y > level) continue;
-        table[i] = Math.max(table[i], Math.abs(a.x + ((level - a.y) / (b.y - a.y)) * (b.x - a.x) - ORIGIN.x));
+        widths[i] = Math.max(widths[i], Math.abs(a.x + ((level - a.y) / (b.y - a.y)) * (b.x - a.x) - ORIGIN.x));
       }
     }
-    widthTables.set(c, table);
+    shape = {
+      widths,
+      bumps: Object.values(bumps),
+      creases: creases.map((crease) => {
+        const xs = crease.points.map((p) => p.x);
+        const ys = crease.points.map((p) => p.y);
+        const reach = crease.width * 3;
+        return { ...crease, x0: Math.min(...xs) - reach, x1: Math.max(...xs) + reach, y0: Math.min(...ys) - reach, y1: Math.max(...ys) + reach };
+      }),
+    };
+    shapes.set(c, shape);
   }
-  const i = clamp(y - HEAD.top, 0, table.length - 1);
+  return shape;
+}
+
+/** Half width of the face at height y, read from its outline. */
+export function halfWidth(c: Character, y: number): number {
+  const { widths } = shapeOf(c);
+  const i = clamp(y - c.relief.top, 0, widths.length - 1);
   const low = Math.floor(i);
-  return lerp(table[low], table[Math.min(low + 1, table.length - 1)], i - low);
+  return lerp(widths[low], widths[Math.min(low + 1, widths.length - 1)], i - low);
 }
 
 /** Depth profile seen from the side: 1 at mid height, 0 at crown and chin. */
-export function profile(y: number): number {
-  const t = Math.abs((y - (HEAD.top + HEAD.bottom) / 2) / ((HEAD.bottom - HEAD.top) / 2));
+export function profile(c: Character, y: number): number {
+  const { top, bottom } = c.relief;
+  const t = Math.abs((y - (top + bottom) / 2) / ((bottom - top) / 2));
   return t >= 1 ? 0 : (1 - t ** 2.6) ** (1 / 2.6);
+}
+
+/** Depth of a wrinkle at a point, shallower towards both ends. */
+function creaseDepth(crease: Crease, p: Point): number {
+  const { points } = crease;
+  let best = Infinity;
+  let along = 0;
+  for (let i = 0; i < points.length - 1; i++) {
+    const [a, b] = [points[i], points[i + 1]];
+    const length = distance(a, b);
+    const t = clamp(((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / length ** 2, 0, 1);
+    const d = Math.hypot(p.x - lerp(a.x, b.x, t), p.y - lerp(a.y, b.y, t));
+    if (d < best) [best, along] = [d, (i + t) / (points.length - 1)];
+  }
+  // One that starts on the centre line carries on over the other half of the face
+  const start = points[0].x === 0 ? 1 : smooth(0, 0.3, along);
+  return crease.depth * Math.exp(-((best / crease.width) ** 2)) * start * (1 - smooth(0.6, 1, along));
 }
 
 export function headZ(c: Character, x: number, y: number): number {
   const w = halfWidth(c, y);
   const dx = Math.abs(x - ORIGIN.x);
   if (w <= 0 || dx >= w) return 0;
+  const { bumps, creases } = shapeOf(c);
+  const { bridge, lips, depth } = c.relief;
   const side = dx / w;
-  const base = HEAD.frontDepth * profile(y) * (1 - side ** HEAD.roundness) ** (1 / HEAD.roundness);
-  const bump = (cx: number, cy: number, sx: number, sy: number, height: number) =>
-    height * Math.exp(-(((dx - cx) / sx) ** 2) - ((y - cy) / sy) ** 2);
+  const base = depth * profile(c, y) * (1 - side ** ROUNDNESS) ** (1 / ROUNDNESS);
 
-  const bridge = smooth(440, 680, y);
-  let z =
-    bump(110, 436, 95, 28, 16) + // brow ridge
-    bump(138, 520, 66, 44, -44) + // eye sockets
-    bump(185, 655, 85, 70, 20) + // cheeks
-    bump(272, 430, 50, 90, -12) + // temples
-    lerp(8, 72, bridge) * Math.exp(-((dx / (22 + bridge * 14)) ** 2)) * smooth(400, 470, y) * (1 - smooth(692, 738, y)) +
-    bump(0, 684, 42, 34, 34) + // nose tip
-    bump(52, 702, 24, 22, 32) + // nose wings
-    bump(32, 717, 15, 10, -46) + // nostrils
-    bump(0, 820, 120, 75, 20) + // muzzle
-    bump(0, 765, 10, 20, -5) + // philtrum
-    bump(0, 895, 60, 14, -9) +
-    bump(0, 945, 62, 36, 28); // chin
-  if (dx < 125) {
-    const mouth = 1 - smooth(78, 112, dx);
-    z += mouth * (13 * Math.exp(-(((y - 825) / 11) ** 2)) + 17 * Math.exp(-(((y - 857) / 13) ** 2)));
-    z -= mouth * 13 * Math.exp(-(((y - 840) / 5) ** 2));
+  const down = smooth(440, 680, y);
+  let z = lerp(...bridge.height, down) * Math.exp(-((dx / lerp(...bridge.width, down)) ** 2)) *
+    smooth(400, 470, y) * (1 - smooth(...bridge.end, y));
+  for (const b of bumps) z += b.height * Math.exp(-(((dx - b.x) / b.sx) ** 2) - ((y - b.y) / b.sy) ** 2);
+  const { mouth } = c;
+  if (dx < mouth.rx * 1.2) {
+    const inside = 1 - smooth(mouth.rx * 0.8, mouth.rx * 1.15, dx);
+    const level = ((y - mouth.y) / mouth.ry) * 34;
+    z += inside * (lips.upper * Math.exp(-(((level + 15) / 11) ** 2)) + lips.lower * Math.exp(-(((level - 17) / 13) ** 2)));
+    z -= inside * lips.line * Math.exp(-((level / 5) ** 2));
   }
+  for (const crease of creases)
+    if (dx > crease.x0 && dx < crease.x1 && y > crease.y0 && y < crease.y1) z -= creaseDepth(crease, { x: dx, y });
   return base + z * (1 - side ** 6);
 }
 
 /** Skin or eyelid, whichever is in front: what tools and the pointer touch. */
 export function surfaceZ(c: Character, x: number, y: number): number {
+  const { upper, sink } = c.eyelids;
   let z = headZ(c, x, y);
   for (const eye of c.eyes) {
     const d2 = (x - eye.x) ** 2 + (y - eye.y) ** 2;
-    if (d2 < EYELID.upper ** 2) z = Math.max(z, headZ(c, eye.x, eye.y) - EYELID.sink + Math.sqrt(EYELID.upper ** 2 - d2));
+    if (d2 < upper ** 2) z = Math.max(z, headZ(c, eye.x, eye.y) - sink + Math.sqrt(upper ** 2 - d2));
   }
   return z;
 }
@@ -99,12 +135,13 @@ export function surfaceZ(c: Character, x: number, y: number): number {
 /** Vertical gap between the lids at a given x, or null beside the eye. */
 export function eyeOpening(c: Character, index: number, x: number): { top: number; bottom: number } | null {
   const eye = c.eyes[index];
-  const t = (x - eye.x) / EYELID.upper;
+  const { upper, lower, openUpper, openLower } = c.eyelids;
+  const t = (x - eye.x) / upper;
   if (Math.abs(t) >= 1) return null;
   const depth = Math.sqrt(1 - t * t);
   return {
-    top: eye.y - EYELID.upper * depth * Math.sin(EYELID.openUpper),
-    bottom: eye.y + EYELID.lower * depth * Math.sin(EYELID.openLower),
+    top: eye.y - upper * depth * Math.sin(openUpper),
+    bottom: eye.y + lower * depth * Math.sin(openLower),
   };
 }
 
@@ -147,7 +184,7 @@ export function pickFace(c: Character, origin: Vec3, direction: Vec3): Point | n
   });
   const inside = (t: number) => {
     const p = at(t);
-    return Math.abs(p.x - ORIGIN.x) < halfWidth(c, p.y) && p.y > HEAD.top && p.y < HEAD.bottom && p.z <= surfaceZ(c, p.x, p.y);
+    return Math.abs(p.x - ORIGIN.x) < halfWidth(c, p.y) && p.y > c.relief.top && p.y < c.relief.bottom && p.z <= surfaceZ(c, p.x, p.y);
   };
   const enter = (420 * UNIT - origin.z) / direction.z;
   const leave = -origin.z / direction.z;
