@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>Popina: demostración de la interfaz</title>
+  </head>
+  <body>
+    <!-- Development only: Vite builds index.html alone. Options are listed in src/ui/demo.ts -->
+    <main id="app">
+      <section class="panel" id="panel" aria-label="Partida simulada">
+        <h1>Popina</h1>
+        <button id="back" type="button">Volver a la sala</button>
+        <button id="pay" type="button">Cobrar</button>
+      </section>
+    </main>
+    <dialog id="confirm" aria-labelledby="confirm-title">
+      <h2 id="confirm-title">¿Dejar la visita en curso?</h2>
+      <p>Se perderá lo que llevas limpio.</p>
+      <form method="dialog">
+        <button value="cancel">Seguir con esa visita</button>
+        <button value="ok" class="primary">Atender a otro cliente</button>
+      </form>
+    </dialog>
+    <dialog id="finish" aria-labelledby="finish-title">
+      <h2 id="finish-title">¡Piel impecable!</h2>
+      <p>Quitaste 180 impurezas.</p>
+      <div id="payment"></div>
+      <form method="dialog">
+        <button value="cancel">Admirar</button>
+        <button value="ok" class="primary">Volver a la sala</button>
+      </form>
+    </dialog>
+    <script type="module" src="/src/ui/demo.ts"></script>
+  </body>
+</html>
