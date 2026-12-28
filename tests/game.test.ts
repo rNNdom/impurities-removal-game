@@ -4,7 +4,7 @@ import type { UpgradeId } from '../src/contracts';
 import { STARTER_TOOLS } from '../src/economy';
 import { anchor, diagnose, Game, Grip, isDeep, suction } from '../src/game';
 import { isUnderStrip, STRIP, stripPosition } from '../src/strip';
-import { GOALS, TOOLS, toolById } from '../src/tools';
+import { labelOf, GOALS, TOOLS, toolById } from '../src/tools';
 import type { Item, Kind, ToolId } from '../src/types';
 
 const DT = 1 / 60;
@@ -325,5 +325,15 @@ describe('upgrades', () => {
     expect(game.radiusOf(toolById('razor'))).toBe(45);
     game.upgrades = new Set();
     expect(game.radiusOf(toolById('razor'))).toBe(30);
+  });
+});
+
+describe('tool labels', () => {
+  it('tell the truth about upgraded tools', () => {
+    const tweezers = toolById('tweezers');
+    expect(labelOf(tweezers, ['razor-wide'])).toEqual({ name: 'Pinzas', hint: tweezers.hint, upgraded: false });
+    const firm = labelOf(tweezers, ['razor-wide', 'tweezers-firm']);
+    expect(firm).toMatchObject({ name: 'Pinzas firmes', upgraded: true });
+    expect(firm.hint).toContain('ya no se corta');
   });
 });

@@ -1,3 +1,4 @@
+import { CLIENTS } from './clients';
 import type { Client, ClientId, Payment, Profile, ShopCard, ShopItem, Stars } from './contracts';
 import type { GoalKind, ToolId } from './types';
 
@@ -71,6 +72,12 @@ export function missingTools(kinds: GoalKind[], owned: ToolId[]): ToolId[] {
     if ('any' in n && !n.any.some((t) => have.has(t) || missing.has(t)))
       need(n.any.reduce((best, t) => (priceOf(t) < priceOf(best) ? t : best)));
   return [...missing];
+}
+
+/** Clients to serve before this one comes in. */
+export function clientsBefore(profile: Profile, client: Client): Client[] {
+  if (!client.comesLast || profile.veteran) return [];
+  return CLIENTS.filter((c) => !c.comesLast && !profile.visits[c.id]);
 }
 
 export function itemState(profile: Profile, item: ShopItem): ShopCard['state'] {

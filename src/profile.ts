@@ -1,5 +1,5 @@
 import { CLIENTS } from './clients';
-import type { Profile } from './contracts';
+import type { Profile, Receipt } from './contracts';
 import { SHOP, STARTER_TOOLS } from './economy';
 import { TOOLS } from './tools';
 
@@ -15,12 +15,30 @@ export const newProfile = (): Profile => ({
   tools: [...STARTER_TOOLS],
   upgrades: [],
   visits: {},
+  veteran: false,
+  receipt: null,
 });
 
-/** For whoever was already playing before the shop existed: they keep every tool they had. */
-export const veteranProfile = (): Profile => ({ ...newProfile(), tools: [...ALL_TOOLS] });
+/** For whoever was already playing before the shop existed: they keep every tool they had, and nobody is off limits. */
+export const veteranProfile = (): Profile => ({ ...newProfile(), tools: [...ALL_TOOLS], veteran: true });
 
 const count = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
+
+function readReceipt(saved: Receipt | null | undefined): Receipt | null {
+  if (typeof saved?.visit !== 'string' || ![1, 2, 3].includes(saved.stars) || !count(saved.damage)) return null;
+  const { base, tip, total } = saved.payment ?? {};
+  if (![base, tip, total].every(count)) return null;
+  return { visit: saved.visit, stars: saved.stars, damage: saved.damage, payment: { base, tip, total } };
+}
+
+/** Whether something was stored, even if it can no longer be read. */
+export function hasProfile(): boolean {
+  try {
+    return localStorage.getItem(PROFILE_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Null when there is no profile or it makes no sense. Unknown ids and odd visits are only dropped:
@@ -44,6 +62,8 @@ export function loadProfile(): Profile | null {
       tools: ALL_TOOLS.filter((t) => STARTER_TOOLS.includes(t) || saved.tools.includes(t)),
       upgrades: ALL_UPGRADES.filter((u) => saved.upgrades.includes(u)),
       visits,
+      veteran: saved.veteran === true,
+      receipt: readReceipt(saved.receipt),
     };
   } catch {
     return null;

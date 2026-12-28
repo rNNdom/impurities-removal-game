@@ -1,3 +1,4 @@
+import type { UpgradeId } from './contracts';
 import type { GoalKind, Kind, ToolId } from './types';
 
 /** `grip` tools lock onto one target and are driven by force; `paint` tools act where dragged. */
@@ -39,6 +40,20 @@ export const TOOLS: Tool[] = [
   { id: 'cream', name: 'Crema', mode: 'paint', radius: 48, kinds: ['hydration'],
     hint: 'Pon un poco y extiéndela sobre piel limpia. Suelta para tomar más.' },
 ];
+
+/** What an upgrade changes in how its tool is presented. */
+const UPGRADED: Record<UpgradeId, { tool: ToolId; name: string; hint: string }> = {
+  'tweezers-firm': { tool: 'tweezers', name: 'Pinzas firmes', hint: 'Agarra y tira: el pelo ya no se corta, ni aunque te pases de fuerza.' },
+  'razor-wide': { tool: 'razor', name: 'Navaja ancha', hint: 'Pasadas lentas hacia abajo, siempre con espuma. Abarca más y se llena más despacio.' },
+  'strip-deep': { tool: 'strip', name: 'Tira profunda', hint: 'Pégala, espera a que seque y arrástrala: se lleva también los profundos.' },
+  'vacuum-double': { tool: 'vacuum', name: 'Doble boquilla', hint: 'Mantén y desliza: los puntos negros salen de dos en dos.' },
+};
+
+/** Name and hint of a tool with the upgrades the player owns. */
+export function labelOf(tool: Tool, upgrades: Iterable<UpgradeId>): { name: string; hint: string; upgraded: boolean } {
+  for (const id of upgrades) if (UPGRADED[id].tool === tool.id) return { ...UPGRADED[id], upgraded: true };
+  return { name: tool.name, hint: tool.hint, upgraded: false };
+}
 
 export const toolById = (id: ToolId): Tool => TOOLS.find((t) => t.id === id)!;
 

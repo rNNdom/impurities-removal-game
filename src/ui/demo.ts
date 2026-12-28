@@ -21,7 +21,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const options = new URLSearchParams(location.search);
 const long = options.has('long');
 
-interface Person extends Omit<ClientCard, 'missing' | 'inProgress'> { needs: ToolId[] }
+interface Person extends Omit<ClientCard, 'missing' | 'waitingFor' | 'inProgress'> { needs: ToolId[] }
 const people: Person[] = [
   { id: 'nico', name: 'Nico', title: 'Adolescente', pay: 60, visits: 4, bestStars: 3, needs: [],
     story: 'Hoy es su primera cita y lleva desde las seis de la mañana frente al espejo.',
@@ -71,6 +71,7 @@ function view(): HubView {
     clients: people.map(({ needs, ...person }) => ({
       ...person,
       missing: needs.filter((t) => !tools.has(t)).map((t) => toolById(t).name),
+      waitingFor: person.id === 'don-popi' ? people.filter((p) => p.id !== 'don-popi' && !p.visits).map((p) => p.name) : [],
       inProgress: person.id === current,
       portrait: person.id === 'don-popi' ? portrait : undefined,
     })),

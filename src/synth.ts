@@ -174,6 +174,33 @@ export function purrLoop(rate: number, rng: Rng): Float32Array {
   return normalise(out, 0.8);
 }
 
+/** Coins dropping one after another into a wooden drawer: muffled wood, never the ring of metal. */
+export function coins(rate: number, rng: Rng): Float32Array {
+  const out = new Float32Array(Math.floor(0.62 * rate));
+  let at = 0;
+  for (let i = 0; i < 6; i++) {
+    const knock = thock(rate, rng, between(rng, 270, 350), 0.012);
+    const start = Math.floor(at * rate);
+    for (let k = 0; k < knock.length; k++) out[start + k] += knock[k] * (0.45 + 0.09 * i);
+    at += between(rng, 0.045, 0.07);
+  }
+  const close = thock(rate, rng, 135, 0.03);
+  const start = Math.floor((at + 0.02) * rate);
+  for (let k = 0; k < close.length && start + k < out.length; k++) out[start + k] += close[k];
+  return normalise(out, 0.85);
+}
+
+/** Something new set down on the counter: a solid double knock. */
+export function counter(rate: number, rng: Rng): Float32Array {
+  const second = thock(rate, rng, 185, 0.024);
+  const first = thock(rate, rng, 118, 0.034);
+  const lag = Math.floor(0.085 * rate);
+  const out = new Float32Array(Math.max(first.length, lag + second.length));
+  out.set(first);
+  for (let k = 0; k < second.length; k++) out[lag + k] += second[k] * 0.8;
+  return normalise(out, 0.85);
+}
+
 /** Impulse of a small wooden box, which gives every knock some depth. */
 export function boxImpulse(rate: number, rng: Rng): Float32Array {
   const out = dullNoise(Math.floor(0.13 * rate), rate, 700, rng);

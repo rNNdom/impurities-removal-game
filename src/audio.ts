@@ -5,6 +5,7 @@ import type { Item, ToolId } from './types';
 const ONE_SHOTS = {
   plip: synth.plip, splurt: synth.splurt, pluck: synth.pluck, key: synth.key, tick: synth.tick, bubble: synth.bubble,
   bar: synth.bar, dollop: synth.dollop, peel: synth.peel, rinse: synth.rinse,
+  coins: synth.coins, counter: synth.counter,
 };
 /** Several takes of each, so a long session does not sound like one sample on repeat. */
 const TAKES = 5;
@@ -235,6 +236,23 @@ export class Sound {
   /** Interface button. */
   key(): void {
     this.play('key', 0.25);
+  }
+
+  /** Turning to another part of the lobby: barely a tap. */
+  turn(): void {
+    this.play('tick', 0.12, 0.75);
+  }
+
+  /** Something bought: it lands on the counter, and two warm notes welcome it. */
+  bought(): void {
+    this.play('counter', 0.6);
+    [0, 7].forEach((n, i) => this.play('bar', 0.35, semitones(n), 0.2 + i * 0.11));
+  }
+
+  /** Getting paid. */
+  paid(): void {
+    this.play('coins', 0.6);
+    this.play('coins', 0.4, 0.9, 0.5);
   }
 
   /** Picking a tool. `position` in [0, 1] along the tray gives each one its own note. */

@@ -1,4 +1,5 @@
-import { CHARACTERS } from './character';
+import { characterById } from './character';
+import type { UpgradeId } from './contracts';
 import { Game, type Snapshot } from './game';
 import { GENERATOR_VERSION } from './generate';
 
@@ -24,16 +25,33 @@ export function saveGame(game: Game): boolean {
 
 const numbers = (v: unknown): v is number[] => Array.isArray(v) && v.every(Number.isFinite);
 
-export function loadGame(): Game | null {
+export function loadGame(upgrades?: ReadonlySet<UpgradeId>): Game | null {
   try {
     const save = JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null') as Save | null;
     if (!save || save.version !== GENERATOR_VERSION || !Number.isFinite(save.seed)) return null;
     if (![save.hp, save.prep, save.open].every(numbers) || !Number.isFinite(save.damage)) return null;
     if (!Array.isArray(save.sores) || !save.sores.every((s) => numbers([s.x, s.y, s.level]))) return null;
-    const character = CHARACTERS.find((c) => c.id === save.character);
-    return character ? new Game(character, save.seed, save) : null;
+    const character = characterById(save.character);
+    return character ? new Game(character, save.seed, save, upgrades) : null;
   } catch {
     return null;
+  }
+}
+
+/** Whether something was stored, even if it can no longer be read. */
+export function hasSave(): boolean {
+  try {
+    return localStorage.getItem(SAVE_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+export function clearSave(): void {
+  try {
+    localStorage.removeItem(SAVE_KEY);
+  } catch {
+    // Nothing was stored either
   }
 }
 

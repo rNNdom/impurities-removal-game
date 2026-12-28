@@ -1,6 +1,6 @@
-import type { Client } from './contracts';
+import type { Client, ClientId } from './contracts';
 
-/** Easiest first. Each one's `characterId` matches their own id. */
+/** Easiest first. */
 export const CLIENTS: Client[] = [
   {
     id: 'nico',
@@ -63,6 +63,7 @@ export const CLIENTS: Client[] = [
     characterId: 'don-popi',
     name: 'Don Popi',
     title: 'Caso extremo',
+    comesLast: true,
     story: 'Su última limpieza facial fue un chaparrón. Dice que la mugre también tiene recuerdos.',
     request: 'Hazme de todo. Y si encuentras unas llaves, son mías.',
     pay: 450,
@@ -73,3 +74,5 @@ export const CLIENTS: Client[] = [
     },
   },
 ];
+
+export const clientById = (id: ClientId): Client => CLIENTS.find((c) => c.id === id)!;

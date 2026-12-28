@@ -3,7 +3,7 @@ import type { ClientCard, HubView, ShopCard } from '../src/contracts';
 import { coinsLabel, formatCoins, purchaseChanges } from '../src/ui/text';
 
 const client = (id: ClientCard['id'], name: string, missing: string[]): ClientCard =>
-  ({ id, name, title: '', story: '', request: '', pay: 1, visits: 0, bestStars: null, missing, inProgress: false });
+  ({ id, name, title: '', story: '', request: '', pay: 1, visits: 0, bestStars: null, missing, waitingFor: [], inProgress: false });
 const item = (id: string, name: string, state: ShopCard['state']): ShopCard =>
   ({ id, name, description: '', price: 1, kind: 'tool', state, icon: 'brush' });
 const view = (clients: ClientCard[], shop: ShopCard[]): HubView => ({ coins: 0, clients, shop });
@@ -25,6 +25,12 @@ describe('interface texts', () => {
     expect(purchaseChanges(before, after)).toEqual({
       bought: ['cream'], message: '¡Crema en tu bandeja! Ya puedes atender a Don Anselmo.',
     });
+  });
+
+  it('does not announce someone who still has to wait for others', () => {
+    const popi = (missing: string[]) => ({ ...client('don-popi', 'Don Popi', missing), waitingFor: ['Nico'] });
+    const before = view([popi(['Crema'])], [item('cream', 'Crema', 'available')]);
+    expect(purchaseChanges(before, view([popi([])], [item('cream', 'Crema', 'owned')])).message).toBe('¡Crema en tu bandeja!');
   });
 
   it('stays quiet when nothing was bought', () => {

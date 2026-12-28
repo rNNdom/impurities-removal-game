@@ -1,30 +1,73 @@
 import '@fontsource/bagel-fat-one/latin-400.css';
 import '@fontsource-variable/rubik';
 import './style.css';
+import './hub.css';
 import { Sound } from './audio';
-import { DON_POPI } from './character';
+import { canServe, characterOf, clientOf, hubView, kindsOf, resumeCareer, settle, startVisit, upgradesOf } from './career';
+import { clientById, CLIENTS } from './clients';
+import type { ClientId, Profile } from './contracts';
+import { buy } from './economy';
 import { anchor, diagnose, Game, Grip, isHair, suction, type Problem } from './game';
 import { clamp, distance } from './geometry';
 import { Overlay, type Gauge } from './overlay';
-import { randomSeed } from './rng';
+import { loadProfile, saveProfile } from './profile';
 import { Stage } from './scene/stage';
 import { isUnderStrip, stripPosition } from './strip';
-import { loadGame, loadSound, saveGame, saveSound } from './storage';
-import { GOALS, TOOLS, toolById, type Tool } from './tools';
+import { clearSave, loadSound, saveGame, saveSound } from './storage';
+import { GOALS, labelOf, TOOLS, toolById, type Tool } from './tools';
 import type { GoalKind, Item, Point, ToolId } from './types';
+import { createCoinBadge } from './ui/coins';
+import { createHub } from './ui/hub';
+import { createPayment } from './ui/payment';
+import { joinOptions } from './ui/text';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 /** Drag distance, in pixels, that goes from no force to full force. */
 const FULL_FORCE_PIXELS = 150;
+const PORTRAIT_SEED = 7;
 const STRIP_DRY_SECONDS = 2.2;
 /** Peeling faster than this hurts. */
 const STRIP_MIN_SECONDS = 0.45;
 
-const saved = loadGame();
-let game = saved ?? new Game(DON_POPI, randomSeed());
+const career = resumeCareer();
+/** The face on the chair. Between visits it is only a stand-in: `career.game` tells whether there is a visit. */
+let game = career.game ?? new Game(characterOf(CLIENTS[0]), PORTRAIT_SEED);
 let tool: Tool = TOOLS[0];
 const sound = new Sound();
+
+// --- Lobby -----------------------------------------------------------------
+const portraits = new Map<ClientId, string>();
+const icons = new Map<ToolId, HTMLCanvasElement>();
+let inLobby = true;
+/** Until the scene is ready, remembers who was chosen. */
+let requested: ClientId | null = null;
+let serve = (id: ClientId): void => void (requested = id);
+
+const hub = createHub(document.body, {
+  onServe: (id) => serve(id),
+  onBuy(id) {
+    const after = buy(latestProfile(), id);
+    if (!after) return;
+    career.profile = after;
+    saveProfile(after);
+    if (career.game) career.game.upgrades = upgradesOf(after);
+    refreshLobby();
+  },
+}, (id) => icons.get(id) ?? null);
+const refreshLobby = () => hub.update(hubView(career, portraits));
+
+/** Another tab may have bought something or been paid meanwhile. */
+function latestProfile(): Profile {
+  return loadProfile() ?? career.profile;
+}
+
+const app = $('app');
+app.inert = true;
+hub.show(hubView(career, portraits));
+// Building the scene takes a moment: the lobby is painted first
+await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+
 const canvas = $<HTMLCanvasElement>('canvas');
 const overlay = new Overlay($<HTMLCanvasElement>('overlay'));
 
@@ -32,6 +75,7 @@ function createStage(): Stage {
   try {
     return new Stage(canvas, game);
   } catch (error) {
+    hub.hide();
     $('toast').textContent = 'Este juego necesita WebGL 2 y tu navegador no lo tiene disponible.';
     $('toast').classList.add('show');
     throw error;
@@ -46,6 +90,7 @@ let saveTimer = 0;
 function saveNow(): void {
   clearTimeout(saveTimer);
   saveTimer = 0;
+  if (!career.game) return;
   saveButton.textContent = saveGame(game) ? 'Guardado' : 'No se pudo guardar';
 }
 
@@ -71,7 +116,7 @@ const PROBLEMS: Record<Problem, string> = {
   rough: 'Con cuidado: pasadas más suaves sobre el ojo.',
   grain: 'A contrapelo irrita. Afeita hacia abajo.',
   fast: 'Muy rápido: la navaja resbala. Baja la velocidad.',
-  dirty: 'Limpia y afeita esta zona antes de hidratarla.',
+  dirty: 'Limpia bien esta zona antes de hidratarla.',
   empty: 'Se acabó la crema del dedo. Suelta y toma más.',
 };
 
@@ -80,7 +125,14 @@ const goalRows = new Map<GoalKind, { button: HTMLButtonElement; count: HTMLEleme
 let highlight: GoalKind | null = null;
 let highlightTimer = 0;
 
-for (const goal of GOALS) {
+/** Only what this client brings. */
+function listGoals(): void {
+  goalRows.clear();
+  const kinds = kindsOf(game.character);
+  $('goals').replaceChildren(...GOALS.filter((g) => kinds.includes(g.kind)).map(goalRow));
+}
+
+function goalRow(goal: (typeof GOALS)[number]): HTMLLIElement {
   const li = document.createElement('li');
   const button = document.createElement('button');
   const name = document.createElement('span');
@@ -92,19 +144,22 @@ for (const goal of GOALS) {
   button.addEventListener('click', () => {
     const pending = game.items.find((i) => i.kind === goal.kind && i.hp > 0);
     if (!pending) return;
-    selectTool(diagnose(pending).tool);
+    selectTool(examine(pending).tool);
     highlight = goal.kind;
     clearTimeout(highlightTimer);
     highlightTimer = window.setTimeout(() => (highlight = null), 2800);
   });
   li.append(button);
-  $('goals').append(li);
   goalRows.set(goal.kind, { button, count });
+  return li;
 }
 
-function showStars(element: HTMLElement): void {
-  element.textContent = '★'.repeat(game.stars) + '☆'.repeat(3 - game.stars);
-  element.setAttribute('aria-label', `${game.stars} de 3 estrellas`);
+/** What an item needs, suggesting only tools the player owns. */
+const examine = (item: Item) => diagnose(item, career.profile.tools);
+
+function showStars(element: HTMLElement, stars = game.stars): void {
+  element.textContent = '★'.repeat(stars) + '☆'.repeat(3 - stars);
+  element.setAttribute('aria-label', `${stars} de 3 estrellas`);
 }
 
 let panelDirty = true;
@@ -127,21 +182,30 @@ function updatePanel(): void {
 
 // --- Tools -----------------------------------------------------------------
 const toolButtons = new Map<ToolId, HTMLButtonElement>();
-const icons = new Map<ToolId, HTMLCanvasElement>();
 for (const t of TOOLS) {
-  const button = document.createElement('button');
   const icon = document.createElement('canvas');
-  button.type = 'button';
   icon.width = 198;
   icon.height = 222;
   icon.setAttribute('aria-hidden', 'true');
   icons.set(t.id, icon);
-  button.append(icon, t.name);
-  button.addEventListener('click', () => selectTool(t.id));
-  $('tools').append(button);
-  toolButtons.set(t.id, button);
 }
 stage.icons(icons);
+
+/** Only what the player owns. */
+function layTray(): void {
+  toolButtons.clear();
+  for (const t of TOOLS) {
+    if (!career.profile.tools.includes(t.id)) continue;
+    const { name, upgraded } = labelOf(t, career.profile.upgrades);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.classList.toggle('upgraded', upgraded);
+    button.append(icons.get(t.id)!, name);
+    button.addEventListener('click', () => selectTool(t.id));
+    toolButtons.set(t.id, button);
+  }
+  $('tools').replaceChildren(...toolButtons.values());
+}
 
 function selectTool(id: ToolId): void {
   release();
@@ -170,7 +234,8 @@ function setCameraTool(next: CameraTool | null): void {
   cameraTool = next;
   $('camera-pan').setAttribute('aria-pressed', String(next === 'pan'));
   $('camera-orbit').setAttribute('aria-pressed', String(next === 'orbit'));
-  const [name, hint] = next ? CAMERA_HINTS[next] : [`${tool.name}.`, tool.hint];
+  const label = labelOf(tool, career.profile.upgrades);
+  const [name, hint] = next ? CAMERA_HINTS[next] : [`${label.name}.`, label.hint];
   $('tool-name').textContent = name;
   $('tool-hint').textContent = hint;
 }
@@ -185,7 +250,7 @@ const ARROWS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
 let shiftHeld = false;
 window.addEventListener('keydown', (e) => {
   shiftHeld = e.shiftKey;
-  if (document.querySelector('dialog[open]') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (inLobby || document.querySelector('dialog[open]') || e.ctrlKey || e.metaKey || e.altKey) return;
   // Space only counts over the face, so it still presses focused buttons elsewhere.
   if (!ARROWS.includes(e.key) && !(e.key === ' ' && cursor)) return;
   e.preventDefault();
@@ -273,7 +338,7 @@ function cancelWaitingTouch(): void {
 const MIN_GRIP_PIXELS = window.matchMedia('(pointer: coarse)').matches ? 15 : 11;
 
 /** Radius in face units, never too small to hit on screen. */
-const reach = () => Math.max(tool.radius * (tool.mode === 'paint' ? stage.brushScale : 1), (tool.mode === 'grip' ? MIN_GRIP_PIXELS : 15) * stage.unitsPerPixel);
+const reach = () => Math.max(game.radiusOf(tool) * (tool.mode === 'paint' ? stage.brushScale : 1), (tool.mode === 'grip' ? MIN_GRIP_PIXELS : 15) * stage.unitsPerPixel);
 
 const local = (e: PointerEvent | WheelEvent): Point => {
   const rect = canvas.getBoundingClientRect();
@@ -349,7 +414,7 @@ function placeStrip(p: Point): void {
 }
 
 function tell(item: Item): void {
-  const { title, advice } = diagnose(item);
+  const { title, advice } = examine(item);
   toast(`${title}. ${advice}.`);
 }
 
@@ -369,7 +434,7 @@ function paint(p: Point, dt: number): void {
   if (problem && problemShown !== problem) {
     problemShown = problem;
     if (problem === 'dry') {
-      const item = game.nearest(p, tool.radius * 1.3, (kind) => tool.kinds.includes(kind) && kind !== 'browcore');
+      const item = game.nearest(p, game.radiusOf(tool) * 1.3, (kind) => tool.kinds.includes(kind) && kind !== 'browcore');
       if (item) tell(item);
     } else toast(problem === 'clogged' && tool.id === 'gauze' ? 'La gasa está sucia: cámbiala por una limpia.' : PROBLEMS[problem]);
   }
@@ -560,11 +625,15 @@ function updateGrip(dt: number): Gauge | null {
   if (tool.id === 'needle' && tone === 'low') label = 'Arrastra suave';
   if (grip.stuck && tone !== 'high') {
     tone = 'stuck';
-    label = diagnose(item).advice;
+    label = examine(item).advice;
   }
   if (gripMessage && gripMessage.until > clock) label = gripMessage.text;
   return { at: stage.project(item), force, band: [low, high], progress: grip.progress, label, tone };
 }
+
+/** What the player has for the blackheads a strip leaves behind. */
+const poreTools = () =>
+  joinOptions(TOOLS.filter((t) => t.mode === 'grip' && t.kinds.includes('blackhead') && career.profile.tools.includes(t.id)).map((t) => t.name.toLowerCase()));
 
 function updateStrip(dt: number): void {
   if (!strip) return;
@@ -595,8 +664,7 @@ function updateStrip(dt: number): void {
   } else
     toast(
       (caught === 1 ? 'Salió 1 punto negro pegado.' : `Salieron ${caught} puntos negros pegados.`) +
-      (left === 1 ? ' Quedó 1 muy profundo: usa aspirador, extractor o dedos.'
-        : left ? ` Quedaron ${left} muy profundos: usa aspirador, extractor o dedos.` : ''),
+      (left ? ` ${left === 1 ? 'Quedó 1 muy profundo' : `Quedaron ${left} muy profundos`}: usa ${poreTools()}.` : ''),
     );
   saveSoon();
 }
@@ -625,7 +693,11 @@ function update(dt: number): void {
     // Zoom is kept, so point the way to whatever is out of view.
     if (visible.length < pending.length) overlay.arrows(pending.map((i) => stage.project(i)).filter((q) => !overlay.contains(q)));
   }
-  if (gauge) overlay.gauge(gauge);
+  if (gauge) {
+    // The second nozzle works a pore away from the hand: shows which one
+    if (grip?.tool.id === 'vacuum') overlay.rings(grip.companions.map((i) => stage.project(i)), clock, 11);
+    overlay.gauge(gauge);
+  }
   else if (cursor && p) {
     if (tool.id === 'strip') {
       if (!strip && !stage.showingStrip) overlay.outline(stage.stripOutline(p));
@@ -634,7 +706,7 @@ function update(dt: number): void {
       const near = game.nearest(p, Math.max(5, 9 * stage.unitsPerPixel), (kind) => ['blackhead', 'pimple', 'ingrown', 'crust', 'grime'].includes(kind));
       // Only after resting on it: with hundreds around, instant tags would flicker nonstop
       if (near !== hovered.item) hovered = { item: near, since: clock };
-      if (near && clock - hovered.since > 0.3) overlay.tag({ at: stage.project(near), ...diagnose(near) });
+      if (near && clock - hovered.since > 0.3) overlay.tag({ at: stage.project(near), ...examine(near) });
     }
   }
   canvas.style.cursor = mode === 'orbit' || mode === 'pan' ? 'grabbing' : cursor && !p ? 'grab' : 'none';
@@ -659,10 +731,11 @@ function adaptQuality(milliseconds: number): void {
 
 let previousFrame = performance.now();
 function frame(now: number): void {
-  adaptQuality(now - previousFrame);
+  if (!inLobby) adaptQuality(now - previousFrame);
   const dt = Math.min(0.04, Math.max(0.001, (now - previousFrame) / 1000));
   previousFrame = now;
-  if (canvas.clientWidth) {
+  // The lobby covers everything: no need to keep drawing underneath
+  if (canvas.clientWidth && !inLobby) {
     update(dt);
     stage.render();
   }
@@ -679,12 +752,19 @@ function resize(): void {
 }
 new ResizeObserver(resize).observe(canvas);
 
-// --- Rounds ----------------------------------------------------------------
+// --- Visits ----------------------------------------------------------------
 const confirmDialog = $<HTMLDialogElement>('confirm');
 const finishDialog = $<HTMLDialogElement>('finish');
+const badge = createCoinBadge($('wallet'));
+const payment = createPayment($('payment'));
+/** Who is waiting for the player to confirm dropping the current visit. */
+let wanted: ClientId | null = null;
+let finishTimer = 0;
 
 function attach(): void {
-  $('client').textContent = game.character.name;
+  const { name } = game.character;
+  $('client').textContent = name;
+  $('stage').setAttribute('aria-label', `Cara de ${name}`);
   let celebrated = game.finished;
   game.onClean = (item, usedTool) => {
     stage.cleaned(item, usedTool);
@@ -706,39 +786,117 @@ function attach(): void {
   panelDirty = true;
 }
 
-function newFace(): void {
+/** Drops whatever was half done with the hands: a grip, a strip, a highlight. */
+function letGo(): void {
   release();
   strip = null;
   highlight = null;
-  game = new Game(DON_POPI, randomSeed());
+  heldKeys.clear();
+  touches.clear();
+  cursor = null;
+  stage.pointer = null;
+}
+
+/** Sits down with the current visit, new or already started. */
+function enterGame(): void {
+  letGo();
   stage.load(game);
-  stage.home();
   attach();
-  selectTool(TOOLS[0].id);
+  listGoals();
+  layTray();
+  // Something that is of use from the start
+  const first = GOALS.map(({ kind }) => game.items.find((i) => i.kind === kind && i.hp > 0)).find((i) => !!i);
+  selectTool(first ? examine(first).tool : career.profile.tools[0]);
+  badge.set(career.profile.coins);
+  resize();
+  updatePanel();
+  countedFrames = slowFrames = 0;
+  // Drawn before the lobby opens, so the previous face never flashes by
+  stage.update(0.001);
+  stage.render();
+  inLobby = false;
+  app.inert = false;
+  hub.hide();
+}
+
+function openLobby(): void {
+  letGo();
+  saveNow();
+  inLobby = true;
+  app.inert = true;
+  hub.show(hubView(career, portraits));
+  void drawPortraits();
+}
+
+function beginVisit(id: ClientId): void {
+  clearTimeout(finishTimer);
+  career.profile = latestProfile();
+  if (!canServe(career.profile, clientById(id))) return refreshLobby();
+  game = career.game = startVisit(career.profile, id);
+  stage.home(true);
+  enterGame();
   saveNow();
 }
 
+/** The client leaves. Whatever they owed is already in the profile. */
+function endVisit(): void {
+  clearTimeout(finishTimer);
+  clearTimeout(saveTimer);
+  saveTimer = 0;
+  career.game = null;
+  clearSave();
+}
+
+serve = (id) => {
+  const { game: current } = career;
+  if (!current) return beginVisit(id);
+  const client = clientOf(current);
+  if (client.id === id) return enterGame();
+  if (!current.started) return beginVisit(id);
+  wanted = id;
+  const { done, total } = current.tally();
+  const next = clientById(id);
+  $('confirm-title').textContent = `¿Dejar a ${client.name} a medias?`;
+  $('confirm-text').textContent =
+    `Llevas ${done} de ${total} impurezas limpias. Si atiendes a ${next.name}, ese avance se pierde y ${client.name} no te paga.`;
+  $('confirm-stay').textContent = `Seguir con ${client.name}`;
+  $('confirm-leave').textContent = `Atender a ${next.name}`;
+  confirmDialog.returnValue = '';
+  confirmDialog.showModal();
+};
+
+confirmDialog.addEventListener('close', () => {
+  const id = wanted;
+  wanted = null;
+  if (confirmDialog.returnValue === 'leave' && id) beginVisit(id);
+  else if (confirmDialog.returnValue === 'stay') enterGame();
+});
+
+/** Everything is clean. The visit is paid right here, before any celebration: closing the page changes nothing. */
 function finish(): void {
-  const finished = game;
   saveNow();
+  career.profile = settle(latestProfile(), game);
+  saveProfile(career.profile);
   sound.fanfare();
   stage.home();
   stage.celebrate();
-  window.setTimeout(() => {
-    if (game !== finished) return;
-    release();
-    showFinish();
-  }, 2000);
+  finishTimer = window.setTimeout(showFinish, 2000);
 }
 
 function showFinish(): void {
+  clearTimeout(finishTimer);
+  finishTimer = 0;
+  release();
+  const receipt = career.profile.receipt!;
+  const { coins } = career.profile;
+  const client = clientOf(game);
   const { total } = game.tally();
   const shaved = game.items.some((i) => i.kind === 'browcore' && i.hp <= 0);
   $('finish-text').textContent =
-    `Quitaste ${total} impurezas de la cara de ${game.character.name}` +
-    (game.damage === 0 ? ' sin irritarla ni una vez.' : game.damage === 1 ? ' y la irritaste 1 vez.' : ` y la irritaste ${game.damage} veces.`) +
+    `Quitaste ${total} impurezas de la cara de ${client.name}` +
+    (receipt.damage === 0 ? ' sin irritarla ni una vez.' : receipt.damage === 1 ? ' y la irritaste 1 vez.' : ` y la irritaste ${receipt.damage} veces.`) +
     (shaved ? ' Las cejas ya volverán a crecer.' : '');
-  showStars($('finish-stars'));
+  showStars($('finish-stars'), receipt.stars);
   stage.portraits([
     { game: new Game(game.character, game.seed), canvas: $<HTMLCanvasElement>('before') },
     { game, canvas: $<HTMLCanvasElement>('after') },
@@ -746,18 +904,42 @@ function showFinish(): void {
   resize();
   finishDialog.returnValue = '';
   finishDialog.showModal();
+  finishDialog.scrollTop = 0;
+  badge.set(coins);
+  payment.show({ client: { name: client.name, thanks: client.thanks[receipt.stars] }, payment: receipt.payment, stars: receipt.stars, coins });
+  sound.paid();
 }
 
-for (const dialog of [confirmDialog, finishDialog])
-  dialog.addEventListener('close', () => {
-    if (dialog.returnValue === 'ok') newFace();
-  });
-
-$('new').addEventListener('click', () => {
-  if (!game.started || game.finished) return newFace();
-  confirmDialog.returnValue = '';
-  confirmDialog.showModal();
+finishDialog.addEventListener('close', () => {
+  const { returnValue } = finishDialog;
+  if (returnValue === 'ok' || (inLobby && returnValue !== 'admire')) {
+    endVisit();
+    openLobby();
+  } else if (inLobby) enterGame();
 });
+
+$('lobby').addEventListener('click', () => {
+  if (finishTimer) return showFinish(); // still celebrating
+  if (game.finished) endVisit();
+  openLobby();
+});
+
+let drawing = false;
+/** Fills in the faces of the lobby one by one, letting it breathe in between. Each one is drawn only once. */
+async function drawPortraits(): Promise<void> {
+  if (drawing) return;
+  drawing = true;
+  for (const client of CLIENTS) {
+    if (portraits.has(client.id)) continue;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    if (!inLobby || document.querySelector('dialog[open]')) break;
+    const face = Object.assign(document.createElement('canvas'), { width: 340, height: 408 });
+    stage.portraits([{ game: new Game(characterOf(client), PORTRAIT_SEED), canvas: face }]);
+    portraits.set(client.id, face.toDataURL('image/webp', 0.9));
+    refreshLobby();
+  }
+  drawing = false;
+}
 
 saveButton.addEventListener('click', () => {
   saveNow();
@@ -768,6 +950,7 @@ saveButton.addEventListener('click', () => {
 const knockButton = (target: EventTarget | null) => {
   const button = target instanceof Element && target.closest('button');
   if (!button) return;
+  if (button.closest('.hub-nav, .hub-line')) return sound.turn();
   const keys = [...toolButtons.values()];
   const index = keys.indexOf(button as HTMLButtonElement);
   if (index < 0) sound.key();
@@ -782,6 +965,8 @@ document.addEventListener('click', (e) => {
   if (!mouseKnocked) knockButton(e.target);
   mouseKnocked = false;
 });
+
+document.addEventListener('hub:bought', () => sound.bought());
 
 const soundButton = $('sound');
 function setSound(on: boolean): void {
@@ -808,11 +993,13 @@ window.addEventListener('pagehide', () => {
 });
 
 setSound(loadSound());
-attach();
-selectTool(TOOLS[0].id);
 resize();
-if (saved) saveButton.textContent = 'Guardado';
-else saveNow();
+refreshLobby(); // the shop has its icons now
+if (career.game?.finished) showFinish(); // closed before seeing the result
+else {
+  if (requested) serve(requested);
+  void drawPortraits();
+}
 requestAnimationFrame(frame);
 
-if (import.meta.env.DEV) Object.assign(window, { popina: { game: () => game, stage, anchor, selectTool, diagnose, grip: () => grip } });
+if (import.meta.env.DEV) Object.assign(window, { popina: { game: () => game, career, stage, anchor, selectTool, diagnose, grip: () => grip } });

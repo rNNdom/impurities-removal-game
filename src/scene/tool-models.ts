@@ -11,6 +11,8 @@ export interface ToolModel {
   press?: (amount: number) => void;
   /** Residue collected, 0-1. */
   soil?: (amount: number) => void;
+  /** Stretches the working end sideways, 1 being its usual width. */
+  widen?: (factor: number) => void;
   /** Camera height that frames the icon. */
   frame: { center: number; size: number };
 }
@@ -164,6 +166,7 @@ export function createTool(id: ToolId): ToolModel {
         foam.scale.set(1, 0.4 + s, 0.4 + s * 2);
       };
       model.soil(0);
+      model.widen = (factor) => (head.scale.x = factor);
       model.frame = { center: 1.3, size: 2.8 };
       break;
     }
@@ -300,6 +303,18 @@ export function createTool(id: ToolId): ToolModel {
 
 /** How a tool looks in the tray and the shop: the tool itself, unless what the hand holds would not explain it. */
 export function createIcon(id: ToolId): ToolModel {
+  if (id === 'gauze') {
+    // White on a pale tray says nothing: coloured edges between the layers draw its outline
+    const model = createTool(id);
+    const sheets = model.root.children.filter((o) => o instanceof THREE.Mesh);
+    ['#2f8f86', '#7cc4ba', '#f4faf8'].forEach((color, layer) => {
+      const sheet = sheets[layer];
+      sheet.material = (sheet.material as THREE.MeshStandardMaterial).clone();
+      (sheet.material as THREE.MeshStandardMaterial).color.set(color);
+      sheet.scale.set(1.14 - layer * 0.13, 1, 1.14 - layer * 0.13);
+    });
+    return model;
+  }
   if (id !== 'cream') return createTool(id);
   // In use it is a dab on a fingertip; on its own, an open jar says it better
   const root = new THREE.Group();

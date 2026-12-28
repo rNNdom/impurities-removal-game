@@ -20,10 +20,10 @@ function createSeat(id: ClientId, onSelect: (id: ClientId) => void): Seat {
     update(card, selected) {
       portrait.set(card.portrait);
       name.textContent = card.name;
-      const state = card.inProgress ? 'busy' : card.missing.length ? 'blocked' : card.bestStars ? 'done' : 'new';
+      const state = card.inProgress ? 'busy' : card.waitingFor.length ? 'waiting' : card.missing.length ? 'blocked' : card.bestStars ? 'done' : 'new';
       tab.dataset.state = state;
       status.replaceChildren(
-        state === 'busy' ? 'En curso' : state === 'blocked' ? 'Falta equipo' : state === 'done' ? starRow(card.bestStars!) : 'Espera su turno');
+        state === 'busy' ? 'En curso' : state === 'waiting' ? 'Pasa al final' : state === 'blocked' ? 'Falta equipo' : state === 'done' ? starRow(card.bestStars!) : 'Espera su turno');
       tab.setAttribute('aria-selected', String(selected));
       tab.tabIndex = selected ? 0 : -1;
     },
@@ -59,11 +59,19 @@ export function createRoom(
     tab.click();
   });
 
-  function drawFile(card: ClientCard): void {
+  function drawFile(card: ClientCard, clients: ClientCard[]): void {
+    const waiting = !card.inProgress && card.waitingFor.length > 0;
     const blocked = !card.inProgress && card.missing.length > 0;
+    const next = waiting && clients.find((c) => c.name === card.waitingFor[0]);
     const action = h('button', { type: 'button', class: 'hub-serve' },
-      card.inProgress ? `Continuar con ${card.name}` : blocked ? 'Ir a la tienda' : `Atender a ${card.name}`);
-    action.addEventListener('click', () => (blocked ? actions.shop() : actions.serve(card.id)));
+      card.inProgress ? `Continuar con ${card.name}` : next ? `Ver a ${next.name}` : blocked ? 'Ir a la tienda' : `Atender a ${card.name}`);
+    action.addEventListener('click', () => {
+      if (next) {
+        actions.select(next.id);
+        seats.get(next.id)?.tab.focus({ preventScroll: true });
+      } else if (blocked) actions.shop();
+      else actions.serve(card.id);
+    });
 
     file.setAttribute('aria-labelledby', `hub-seat-${card.id}`);
     file.replaceChildren(
@@ -81,6 +89,7 @@ export function createRoom(
             h('dd', {}, card.bestStars ? starRow(card.bestStars) : 'Primera visita')),
           card.visits > 0 && h('div', {}, h('dt', {}, 'Visitas'), h('dd', {}, formatCoins(card.visits)))),
         h('div', { class: 'hub-action' },
+          waiting && h('p', { class: 'hub-missing' }, 'Antes atiende a: ', h('strong', {}, joinNames(card.waitingFor))),
           blocked && h('p', { class: 'hub-missing' }, `Te ${card.missing.length > 1 ? 'faltan' : 'falta'}: `, h('strong', {}, joinNames(card.missing))),
           action)));
   }
@@ -101,7 +110,7 @@ export function createRoom(
       if (!card || signature === previous) return;
       previous = signature;
       const focused = file.contains(document.activeElement) && file !== document.activeElement;
-      drawFile(card);
+      drawFile(card, clients);
       if (focused) file.querySelector('button')?.focus({ preventScroll: true });
     },
   };

@@ -7,8 +7,10 @@ export function formatCoins(coins: number): string {
 
 export const coinsLabel = (coins: number) => `${formatCoins(coins)} ${coins === 1 ? 'moneda' : 'monedas'}`;
 
-const list = new Intl.ListFormat('es', { type: 'conjunction' });
-export const joinNames = (names: string[]) => list.format(names);
+const all = new Intl.ListFormat('es', { type: 'conjunction' });
+const any = new Intl.ListFormat('es', { type: 'disjunction' });
+export const joinNames = (names: string[]) => all.format(names);
+export const joinOptions = (names: string[]) => any.format(names);
 
 export interface Changes {
   /** Ids of the items bought between two views. */
@@ -24,7 +26,7 @@ export function purchaseChanges(before: HubView, after: HubView): Changes {
   if (!items.length) return { bought: [], message: null };
 
   const blocked = new Set(before.clients.filter((c) => c.missing.length).map((c) => c.id));
-  const unlocked = after.clients.filter((c) => blocked.has(c.id) && !c.missing.length);
+  const unlocked = after.clients.filter((c) => blocked.has(c.id) && !c.missing.length && !c.waitingFor.length);
   return {
     bought: items.map((i) => i.id),
     message: `¡${joinNames(items.map((i) => i.name))} en tu bandeja!` +

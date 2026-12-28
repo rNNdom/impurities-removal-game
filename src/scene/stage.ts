@@ -5,6 +5,7 @@ import { isDeep, isHair, type Game } from '../game';
 import { clamp, lerp } from '../geometry';
 import { halfWidth, headNormal, headZ, isEyeItem, itemNormal, itemPosition, pickFace, surfaceNormal, surfaceZ, toWorld, UNIT } from '../head';
 import { STRIP, stripHalfWidth } from '../strip';
+import { toolById } from '../tools';
 import type { Item, Point, ToolId } from '../types';
 import { Batch } from './batch';
 import { createClogGeometry, createClogMaterial } from './clog';
@@ -680,7 +681,7 @@ export class Stage {
         layers.stroke('foam', a, b, 44 * s, 0.3, 0.4);
         break;
       case 'razor':
-        layers.stroke('foam', a, b, 36 * s, -1, 0.7);
+        layers.stroke('foam', a, b, 36 * s * this.bladeWidth, -1, 0.7);
         break;
       case 'gauze':
         for (const i of touched) this.refresh(i);
@@ -872,6 +873,7 @@ export class Stage {
     if (!model) return;
     const size = this.gripPose || GRIP_TOOLS.has(this.toolId) ? this.toolScale : this.brushScale;
     model.root.scale.setScalar(size);
+    model.widen?.(this.bladeWidth);
     if (this.toolId === 'strip') {
       model.root.visible = false; // its exact outline on the skin is drawn by the overlay instead
       return;
@@ -918,6 +920,12 @@ export class Stage {
     const soft = this.pressed && ['razor', 'roller', 'cream'].includes(id);
     this.springs[0].target = soft ? -0.05 * size : 0;
     if (soft) this.uniforms.uDents.value[0].set(target.x, target.y, target.z, 0.4 * size);
+  }
+
+  /** 1 is the usual one. */
+  private get bladeWidth(): number {
+    const razor = toolById('razor');
+    return this.game.radiusOf(razor) / razor.radius;
   }
 
   private get toolScale(): number {
@@ -1018,7 +1026,7 @@ export class Stage {
     this.removeStrip();
     const sheet = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1, 44, 14),
-      new THREE.MeshStandardMaterial({ color: '#e3eef2', roughness: 0.35, transparent: true, opacity: 0.62, side: THREE.DoubleSide }),
+      new THREE.MeshStandardMaterial({ color: this.game.upgrades.has('strip-deep') ? '#4d5d63' : '#e3eef2', roughness: 0.35, transparent: true, opacity: 0.62, side: THREE.DoubleSide }),
     );
     sheet.castShadow = sheet.receiveShadow = true;
     sheet.frustumCulled = false;

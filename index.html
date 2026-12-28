@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#bcd8cd" />
-    <meta name="description" content="Limpia, afeita e hidrata la cara de Don Popi. Un juego de limpieza facial en tu navegador." />
+    <meta name="description" content="Limpia, afeita e hidrata caras muy necesitadas. Un juego de limpieza facial en tu navegador." />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <title>Popina: limpieza facial</title>
   </head>
@@ -12,6 +12,12 @@
     <main id="app">
       <section class="panel" aria-label="Progreso">
         <header>
+          <div class="top" id="wallet">
+            <button id="lobby" type="button">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+              Sala
+            </button>
+          </div>
           <h1>Popina</h1>
           <p class="client">Turno de <strong id="client"></strong></p>
         </header>
@@ -25,11 +31,10 @@
         <div class="actions">
           <button id="save" type="button">Guardar</button>
           <button id="sound" type="button" aria-pressed="true">Sonido</button>
-          <button id="new" type="button">Nueva cara</button>
         </div>
       </section>
 
-      <section class="stage" aria-label="Cara de Don Popi">
+      <section class="stage" id="stage">
         <canvas id="canvas"></canvas>
         <canvas id="overlay" aria-hidden="true"></canvas>
         <div class="zoom">
@@ -55,26 +60,27 @@
       </section>
     </main>
 
-    <dialog id="confirm">
-      <h2>¿Empezar otra cara?</h2>
-      <p>Se borrará lo que llevas limpio en esta.</p>
+    <dialog id="confirm" aria-labelledby="confirm-title">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-text"></p>
       <form method="dialog">
-        <button value="cancel">Seguir con esta</button>
-        <button value="ok" class="primary">Empezar otra</button>
+        <button id="confirm-stay" value="stay"></button>
+        <button id="confirm-leave" value="leave" class="primary"></button>
       </form>
     </dialog>
 
-    <dialog id="finish">
-      <h2>¡Piel impecable!</h2>
+    <dialog id="finish" aria-labelledby="finish-title">
+      <h2 id="finish-title">¡Piel impecable!</h2>
       <p id="finish-stars" class="stars big" role="img"></p>
       <p id="finish-text"></p>
       <div class="compare">
         <figure><canvas id="before" width="400" height="480"></canvas><figcaption>Antes</figcaption></figure>
         <figure><canvas id="after" width="400" height="480"></canvas><figcaption>Después</figcaption></figure>
       </div>
+      <div id="payment"></div>
       <form method="dialog">
-        <button value="cancel">Admirar</button>
-        <button value="ok" class="primary">Nueva cara</button>
+        <button value="admire">Admirar</button>
+        <button value="ok" class="primary">Volver a la sala</button>
       </form>
     </dialog>
     <script type="module" src="/src/main.ts"></script>

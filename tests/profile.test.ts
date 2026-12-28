@@ -24,13 +24,23 @@ describe('profile', () => {
   });
 
   it('veterans keep every tool, without upgrades', () => {
-    expect(veteranProfile()).toMatchObject({ coins: 0, tools: TOOLS.map((t) => t.id), upgrades: [], visits: {} });
+    expect(veteranProfile()).toMatchObject({ coins: 0, tools: TOOLS.map((t) => t.id), upgrades: [], visits: {}, veteran: true });
   });
 
   it('comes back as it was saved', () => {
     const profile = recordVisit({ ...veteranProfile(), upgrades: ['razor-wide'] }, 'nico', 2, payFor(CLIENTS[0], 2, 8));
     expect(saveProfile(profile)).toBe(true);
     expect(loadProfile()).toEqual(profile);
+  });
+
+  it('keeps the receipt only when it makes sense', () => {
+    const receipt = { visit: 'nico:1', stars: 3 as const, damage: 0, payment: { base: 60, tip: 12, total: 72 } };
+    store({ receipt });
+    expect(loadProfile()!.receipt).toEqual(receipt);
+    for (const bad of [7, {}, { ...receipt, stars: 4 }, { ...receipt, payment: null }, { ...receipt, payment: { base: 1 } }]) {
+      store({ receipt: bad });
+      expect(loadProfile()!.receipt).toBeNull();
+    }
   });
 
   it('ignores missing, corrupt or outdated profiles', () => {

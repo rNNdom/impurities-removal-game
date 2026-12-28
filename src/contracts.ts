@@ -23,6 +23,8 @@ export interface Client {
   /** Coins for a visit with 3 stars, before the tip. */
   pay: number;
   thanks: Record<Stars, string>;
+  /** Only comes in once every other client has been served at least once. */
+  comesLast?: boolean;
 }
 
 export interface ShopItem {
@@ -42,12 +44,24 @@ export interface Payment {
   total: number;
 }
 
+/** Proof that a visit was paid for. Stored together with the coins, so that one is never saved without the other. */
+export interface Receipt {
+  visit: string;
+  stars: Stars;
+  damage: number;
+  payment: Payment;
+}
+
 export interface Profile {
   version: number;
   coins: number;
   tools: ToolId[];
   upgrades: UpgradeId[];
   visits: Partial<Record<ClientId, { count: number; bestStars: Stars }>>;
+  /** Was already playing before clients had to be unlocked. */
+  veteran: boolean;
+  /** Of the last visit paid for. */
+  receipt: Receipt | null;
 }
 
 /** Everything the lobby shows, already worked out: the interface holds no game rules. */
@@ -68,6 +82,8 @@ export interface ClientCard {
   bestStars: Stars | null;
   /** Names of the tools still missing. Empty when the client can be served. */
   missing: string[];
+  /** Names of whoever has to be served first. Empty for everyone who can come in already. */
+  waitingFor: string[];
   /** This client has an unfinished visit. */
   inProgress: boolean;
   /** Image URL of the face, if there is one. */
