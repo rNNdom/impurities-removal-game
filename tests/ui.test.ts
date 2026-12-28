@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import type { ClientCard, HubView, ShopCard } from '../src/contracts';
+import { decorCards, newDecor } from '../src/decor';
+import { newProfile } from '../src/profile';
+import type { ClientCard, DecorId, HubView, ShopCard } from '../src/contracts';
 import { layersOf } from '../src/ui/jar';
-import { coinsLabel, formatCoins, purchaseChanges } from '../src/ui/text';
+import { coinsLabel, decorChanges, formatCoins, purchaseChanges } from '../src/ui/text';
 
 const client = (id: ClientCard['id'], name: string, missing: string[]): ClientCard =>
-  ({ id, name, title: '', story: '', request: '', pay: 1, visits: 0, bestStars: null, missing, waitingFor: [], inProgress: false });
+  ({ id, name, title: '', story: '', request: '', pay: 1, visits: 0, bestStars: null, missing, waitingFor: [], stranger: false, away: false, inProgress: false });
 const item = (id: string, name: string, state: ShopCard['state']): ShopCard =>
   ({ id, name, description: '', price: 1, kind: 'tool', state, icon: 'brush' });
 const view = (clients: ClientCard[], shop: ShopCard[]): HubView => ({
-  coins: 0, clients, shop, sound: true, unsaved: false, collection: { jars: [], total: 0, album: [], bestCombo: 0 },
+  coins: 0, clients, shop, decor: [], sound: true, unsaved: false, collection: { jars: [], total: 0, album: [], bestCombo: 0 },
 });
 
 describe('interface texts', () => {
@@ -42,6 +44,21 @@ describe('interface texts', () => {
   it('stays quiet when nothing was bought', () => {
     const same = view([client('nico', 'Nico', [])], [item('cream', 'Crema', 'unaffordable')]);
     expect(purchaseChanges(same, view(same.clients, [item('cream', 'Crema', 'available')]))).toEqual({ bought: [], message: null });
+  });
+});
+
+describe('decoration texts', () => {
+  const place = (owned: DecorId[], away: boolean): HubView => ({
+    ...view([{ ...client('zib', away ? 'Alguien' : 'Zib', []), stranger: true, away }], []),
+    decor: decorCards({ ...newProfile(), decor: { owned: [...newDecor().owned, ...owned], placed: newDecor().placed } }),
+  });
+
+  it('announces the new piece and whoever comes because of it, and nothing when only moving things around', () => {
+    const changes = decorChanges(place([], true), place(['neon'], false));
+    expect(changes).toMatchObject({ bought: ['neon'], message: '¡Letrero de neón en tu local!' });
+    expect(changes.arrived!.map((c) => c.name)).toEqual(['Zib']);
+    expect(decorChanges(place([], true), place(['cactus'], true))).toEqual({ bought: ['cactus'], message: '¡Cactus en tu local!', arrived: [] });
+    expect(decorChanges(place(['neon'], false), place(['neon'], false))).toEqual({ bought: [], message: null });
   });
 });
 

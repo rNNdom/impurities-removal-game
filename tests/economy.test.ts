@@ -10,6 +10,8 @@ import { createRng } from '../src/rng';
 import { GOALS, TOOLS } from '../src/tools';
 import type { GoalKind, Item, Rare } from '../src/types';
 
+/** Those who come without any decoration. */
+const LOCALS = CLIENTS.filter((c) => !c.lure);
 const client = (id: ClientId) => CLIENTS.find((c) => c.id === id)!;
 const item = (id: string) => SHOP.find((i) => i.id === id)!;
 const rich = (): Profile => ({ ...newProfile(), coins: 5000 });
@@ -20,7 +22,12 @@ const KINDS: Record<ClientId, GoalKind[]> = {
   marta: ['dust', 'crust', 'grime', 'blackhead', 'brow'],
   anselmo: ['ear', 'nose', 'brow', 'hydration', 'blackhead'],
   tomas: ['beard', 'mustache', 'brow', 'ingrown', 'pimple'],
-  'don-popi': GOALS.map((g) => g.kind),
+  'don-popi': GOALS.map((g) => g.kind).filter((k) => k !== 'sebum' && k !== 'stone'),
+  zib: ['dust', 'crust', 'pimple', 'blackhead', 'sebum', 'stone'],
+  seta: ['dust', 'brow', 'ingrown', 'pimple', 'blackhead', 'hydration'],
+  vlado: ['crust', 'grime', 'brow', 'nose', 'ear', 'blackhead', 'hydration'],
+  brontes: ['crust', 'grime', 'beard', 'mustache', 'brow', 'ingrown', 'pimple', 'blackhead'],
+  triz: GOALS.map((g) => g.kind).filter((k) => k !== 'sebum' && k !== 'stone'),
 };
 
 describe('payment', () => {
@@ -56,7 +63,7 @@ describe('payment', () => {
 
 describe('missing tools', () => {
   it('the starter set is enough for Nico and Marta, and for nobody else', () => {
-    const open = CLIENTS.filter((c) => !missingTools(KINDS[c.id], STARTER_TOOLS).length).map((c) => c.id);
+    const open = LOCALS.filter((c) => !missingTools(KINDS[c.id], STARTER_TOOLS).length).map((c) => c.id);
     expect(open).toEqual(['nico', 'marta']);
     expect(missingTools(KINDS.anselmo, STARTER_TOOLS)).toEqual(['cream']);
     expect(missingTools(KINDS.tomas, STARTER_TOOLS)).toEqual(['foam', 'razor']);
@@ -129,7 +136,7 @@ describe('progression', () => {
     let profile = newProfile();
     let visits = 0;
     while (SHOP.some((i) => itemState(profile, i) !== 'owned')) {
-      const open = CLIENTS.filter((c) => !missingTools(KINDS[c.id], profile.tools).length);
+      const open = LOCALS.filter((c) => !missingTools(KINDS[c.id], profile.tools).length);
       expect(open.length).toBeGreaterThan(0);
       const next = pick(open);
       const [stars, damage] = rate(rng());
@@ -178,7 +185,7 @@ describe('pace of stage 2', () => {
     const at = { shop: 0, jar: 0, album: 0, golden: 0 };
     for (let visit = 1; Object.values(at).some((v) => !v); visit++) {
       expect(visit).toBeLessThan(2000);
-      const next = pick(CLIENTS.filter((c) => !clientsBefore(profile, c).length && !missingTools(KINDS[c.id], profile.tools).length));
+      const next = pick(LOCALS.filter((c) => !clientsBefore(profile, c).length && !missingTools(KINDS[c.id], profile.tools).length));
       const [stars, damage] = rate(rng());
       const finds = generateRares(characterOf(next), Math.floor(rng() * 2 ** 32), []).map((i): Item => ({ ...i, hp: 0 }));
       const bestCombo = longestRun(rng, middle(next.id, RUN_KINDS), damage);
@@ -215,8 +222,9 @@ describe('pace of stage 2', () => {
 });
 
 describe('clients', () => {
-  it('are the five of the plan, with something to say for every rating', () => {
-    expect(CLIENTS.map((c) => [c.id, c.pay])).toEqual([['nico', 60], ['marta', 80], ['anselmo', 130], ['tomas', 150], ['don-popi', 450]]);
-    for (const c of CLIENTS) for (const text of [c.story, c.request, ...Object.values(c.thanks)]) expect(text.length).toBeGreaterThan(10);
+  it('are five from the neighbourhood and five from far away, with something to say for every rating', () => {
+    expect(CLIENTS.map((c) => [c.id, c.pay])).toEqual([['nico', 60], ['marta', 80], ['anselmo', 130], ['tomas', 150], ['don-popi', 450],
+      ['zib', 260], ['seta', 280], ['vlado', 360], ['brontes', 420], ['triz', 800]]);
+    for (const c of CLIENTS) for (const text of [c.story, c.request, ...(c.lure ? [c.rumour!] : []), ...Object.values(c.thanks)]) expect(text.length).toBeGreaterThan(10);
   });
 });

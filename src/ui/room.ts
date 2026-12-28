@@ -18,12 +18,12 @@ function createSeat(id: ClientId, onSelect: (id: ClientId) => void): Seat {
   return {
     tab,
     update(card, selected) {
-      portrait.set(card.portrait);
+      portrait.set(card.portrait, card.away);
       name.textContent = card.name;
-      const state = card.inProgress ? 'busy' : card.waitingFor.length ? 'waiting' : card.missing.length ? 'blocked' : card.bestStars ? 'done' : 'new';
+      const state = card.inProgress ? 'busy' : card.away ? 'away' : card.waitingFor.length ? 'waiting' : card.missing.length ? 'blocked' : card.bestStars ? 'done' : 'new';
       tab.dataset.state = state;
       status.replaceChildren(
-        state === 'busy' ? 'En curso' : state === 'waiting' ? 'Pasa al final' : state === 'blocked' ? 'Falta equipo' : state === 'done' ? starRow(card.bestStars!) : 'Espera su turno');
+        state === 'busy' ? 'En curso' : state === 'away' ? 'Aún no llega' : state === 'waiting' ? 'Pasa al final' : state === 'blocked' ? 'Falta equipo' : state === 'done' ? starRow(card.bestStars!) : 'Espera su turno');
       tab.setAttribute('aria-selected', String(selected));
       tab.tabIndex = selected ? 0 : -1;
     },
@@ -37,12 +37,24 @@ export interface Room {
 /** The waiting line and, below it, the file of the selected client. */
 export function createRoom(
   root: HTMLElement,
-  actions: { select: (id: ClientId) => void; serve: (id: ClientId) => void; shop: () => void },
+  actions: { select: (id: ClientId) => void; serve: (id: ClientId) => void; shop: () => void; decorate: () => void },
 ): Room {
   const seats = new Map<ClientId, Seat>();
   const line = h('div', { class: 'hub-line', role: 'tablist', 'aria-label': 'Clientes en espera' });
   const file = h('div', { class: 'hub-file', role: 'tabpanel', id: 'hub-file', tabindex: 0 });
-  root.append(line, h('div', { class: 'hub-floor' }, file));
+  const groups = [false, true].map((stranger) => {
+    const button = h('button', { type: 'button' }, stranger ? 'De muy lejos' : 'Del barrio');
+    // Back to whoever was being looked at there
+    button.addEventListener('click', () => {
+      const next = last.get(stranger) ?? cards.find((c) => c.stranger === stranger)?.id;
+      if (next) actions.select(next);
+    });
+    return { stranger, button };
+  });
+  const switcher = h('div', { class: 'hub-groups', role: 'group', 'aria-label': 'De dónde vienen' }, ...groups.map((g) => g.button));
+  const last = new Map<boolean, ClientId>();
+  let cards: ClientCard[] = [];
+  root.append(switcher, line, h('div', { class: 'hub-floor' }, file));
   let previous = '';
 
   line.addEventListener('keydown', (e) => {
@@ -61,25 +73,26 @@ export function createRoom(
 
   function drawFile(card: ClientCard, clients: ClientCard[]): void {
     const waiting = !card.inProgress && card.waitingFor.length > 0;
+    const { away } = card;
     const blocked = !card.inProgress && card.missing.length > 0;
     const next = waiting && clients.find((c) => c.name === card.waitingFor[0]);
     const action = h('button', { type: 'button', class: 'hub-serve' },
-      card.inProgress ? `Continuar con ${card.name}` : next ? `Ver a ${next.name}` : blocked ? 'Ir a la tienda' : `Atender a ${card.name}`);
+      card.inProgress ? `Continuar con ${card.name}` : away ? 'Decorar el local' : next ? `Ver a ${next.name}` : blocked ? 'Ir a la tienda' : `Atender a ${card.name}`);
     action.addEventListener('click', () => {
       if (next) {
         actions.select(next.id);
         seats.get(next.id)?.tab.focus({ preventScroll: true });
-      } else if (blocked) actions.shop();
+      } else if (away) actions.decorate();
+      else if (blocked) actions.shop();
       else actions.serve(card.id);
     });
 
     file.setAttribute('aria-labelledby', `hub-seat-${card.id}`);
     file.replaceChildren(
       h('div', { class: 'hub-story' },
-        h('h3', {}, card.name),
+        h('h3', {}, away ? '¿Quién será?' : card.name),
         h('p', { class: 'hub-title' }, card.title),
-        h('blockquote', {}, card.request),
-        h('p', {}, card.story)),
+        ...(away ? [h('p', { class: 'hub-rumour' }, card.request)] : [h('blockquote', {}, card.request), h('p', {}, card.story)])),
       h('div', { class: 'hub-deal' },
         h('dl', {},
           h('div', {}, h('dt', {}, 'Paga'),
@@ -90,13 +103,18 @@ export function createRoom(
           card.visits > 0 && h('div', {}, h('dt', {}, 'Visitas'), h('dd', {}, formatCoins(card.visits)))),
         h('div', { class: 'hub-action' },
           waiting && h('p', { class: 'hub-missing' }, 'Antes atiende a: ', h('strong', {}, joinNames(card.waitingFor))),
-          blocked && h('p', { class: 'hub-missing' }, `Te ${card.missing.length > 1 ? 'faltan' : 'falta'}: `, h('strong', {}, joinNames(card.missing))),
+          blocked && !away && h('p', { class: 'hub-missing' }, `Te ${card.missing.length > 1 ? 'faltan' : 'falta'}: `, h('strong', {}, joinNames(card.missing))),
           action)));
   }
 
   return {
     update(clients, selected) {
-      const tabs = clients.map((card) => {
+      cards = clients;
+      const stranger = clients.find((c) => c.id === selected)?.stranger ?? false;
+      if (selected) last.set(stranger, selected);
+      switcher.hidden = !clients.some((c) => c.stranger);
+      for (const g of groups) g.button.setAttribute('aria-pressed', String(g.stranger === stranger));
+      const tabs = clients.filter((c) => c.stranger === stranger).map((card) => {
         let seat = seats.get(card.id);
         if (!seat) seats.set(card.id, (seat = createSeat(card.id, actions.select)));
         seat.update(card, card.id === selected);

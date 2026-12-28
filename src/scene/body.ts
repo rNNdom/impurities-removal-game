@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { Character, Lock } from '../character';
 import { BACK_DEPTH, halfWidth, headZ, ORIGIN, profile, ROUNDNESS, toWorld, UNIT } from '../head';
+import { SCULPT } from '../pouch';
+import { pointEar } from './oddities';
 import { noise } from './strand';
 
 const FRONT_COLUMNS = 440;
@@ -77,7 +79,7 @@ export function createEye(c: Character, index: number): Eye {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#f6efe8';
+  ctx.fillStyle = palette.sclera ?? '#f6efe8';
   ctx.fillRect(0, 0, 512, 512);
   // Sphere UVs put +Z at u = 0.25 after the rotation below.
   const [cx, cy] = [256, 256];
@@ -98,7 +100,7 @@ export function createEye(c: Character, index: number): Eye {
     ctx.lineTo(cx + Math.cos(a) * (28 + (i % 4) * 2.5), cy + Math.sin(a) * (56 + (i % 4) * 5));
     ctx.stroke();
   }
-  disc(17, 34, '#0c0908');
+  disc(c.slitPupils ? 6 : 17, 34, '#0c0908');
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   const white = new THREE.MeshStandardMaterial({ map, roughness: 0.08 });
@@ -135,6 +137,16 @@ export function createEye(c: Character, index: number): Eye {
   return { root, ball, upper, lower, white };
 }
 
+/** The lids of a sculpted eye are part of the skin: these ones wait behind them for a blink. */
+export function createSculptedEye(c: Character, index: number): Eye {
+  const { x, y, z, r } = c.sculpture!.eyes[index];
+  const eye = createEye(c, index);
+  const scale = (r * SCULPT.scale) / c.eyelids.ball;
+  eye.root.scale.setScalar(scale);
+  eye.root.position.set((x * SCULPT.scale) / 100, (y * SCULPT.scale + 600 - SCULPT.y) / 100, (z * SCULPT.scale) / 100);
+  return eye;
+}
+
 export function createEar(c: Character, index: number): THREE.Mesh {
   const ear = c.ears[index];
   const outline = new THREE.CatmullRomCurve3(
@@ -144,20 +156,21 @@ export function createEar(c: Character, index: number): THREE.Mesh {
   const points = outline.getPoints(60).map((p) => new THREE.Vector2(Math.max(0, p.x), p.y));
   const geometry = new THREE.LatheGeometry(points, 56);
   const skin = new THREE.Color(c.palette.skin);
-  const inner = new THREE.Color('#5a2416');
+  const inner = c.palette.blood ? new THREE.Color(c.palette.blood).multiplyScalar(0.3) : new THREE.Color('#5a2416');
   const colors: number[] = [];
   const position = geometry.getAttribute('position');
   for (let i = 0; i < position.count; i++) {
     const r = Math.hypot(position.getX(i), position.getZ(i));
     const front = position.getY(i) > -0.13;
     const tint = skin.clone().lerp(inner, front ? Math.max(0, 0.85 - r * 1.9) : 0);
-    tint.lerp(new THREE.Color('#d0614a'), front ? 0.16 : 0.05);
+    tint.lerp(new THREE.Color(c.palette.blood ?? '#d0614a'), front ? 0.16 : 0.05);
     colors.push(tint.r, tint.g, tint.b);
   }
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geometry.rotateX(Math.PI / 2);
   // rotateX(+90°) turns the lathe axis towards the viewer.
   geometry.scale((ear.rx + 6) * UNIT, ear.ry * UNIT, 1);
+  pointEar(geometry, c, ear.ry, Math.sign(ear.x - ORIGIN.x));
   const mesh = new THREE.Mesh(
     geometry,
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, side: THREE.DoubleSide }),
@@ -224,13 +237,13 @@ function growLock(lock: Lock, side: number, positions: number[], index: number[]
 }
 
 /** Terry cloth turban wrapped over the hair. */
-export function createTowel(c: Character): THREE.Group {
+export function createTowel(c: Character, style: NonNullable<Character['towelStyle']>): THREE.Group {
   const group = new THREE.Group();
   const material = new THREE.MeshPhysicalMaterial({
     color: c.palette.towel, roughness: 1, sheen: 1, sheenRoughness: 0.6, sheenColor: new THREE.Color(c.palette.towelSheen),
     bumpMap: clothTexture(), bumpScale: 2.2,
   });
-  const { width, knot } = c.towelStyle;
+  const { width, knot } = style;
   const edge = (angle: number) => {
     const x = Math.sin(angle) * 3.12;
     const front = toWorld(500, c.towelLine(500 + (x * width) / UNIT), 0).y;
@@ -360,25 +373,4 @@ export function createBust(c: Character): THREE.Group {
     o.castShadow = o.receiveShadow = true;
   });
   return group;
-}
-
-export function createWall(): THREE.Mesh {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#dbeae4';
-  ctx.fillRect(0, 0, 256, 256);
-  ctx.fillStyle = '#a4c9bc';
-  ctx.beginPath();
-  ctx.roundRect(5, 5, 246, 246, 10);
-  ctx.fill();
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  map.repeat.set(34, 24);
-  map.anisotropy = 8;
-  const wall = new THREE.Mesh(new THREE.PlaneGeometry(68, 48), new THREE.MeshStandardMaterial({ map, roughness: 0.42 }));
-  wall.position.z = -9;
-  wall.receiveShadow = true;
-  return wall;
 }

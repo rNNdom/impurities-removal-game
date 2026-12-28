@@ -39,9 +39,10 @@ describe('jars', () => {
     const before = newCollection();
     const { jar } = collectItems(before, game.items, 0);
     expect(before).toEqual(newCollection());
-    expect(Object.keys(jar).sort()).toEqual([...JAR_KINDS].sort());
+    const his = JAR_KINDS.filter((k) => k !== 'sebum' && k !== 'stone'); // those take a fold of skin
+    expect(Object.keys(jar).sort()).toEqual([...his].sort());
     expect(JAR_KINDS).not.toContain('hydration');
-    for (const kind of JAR_KINDS) expect(jar[kind]).toBe(game.tally(kind).total - (kind === 'pimple' ? 1 : 0));
+    for (const kind of his) expect(jar[kind]).toBe(game.tally(kind).total - (kind === 'pimple' ? 1 : 0));
   });
 });
 
@@ -79,6 +80,6 @@ describe('reading', () => {
 
   it('does not let absurd amounts fill the shelf forever', () => {
     const jar = Object.fromEntries(JAR_KINDS.map((k) => [k, Number.MAX_SAFE_INTEGER]));
-    expect(collectionView(readCollection({ jar })).jars.length).toBeLessThan(4000);
+    expect(collectionView(readCollection({ jar })).jars.length).toBeLessThan(4800);
   });
 });

@@ -1,5 +1,6 @@
 import { CLIENTS } from './clients';
 import { newCollection, readCollection } from './collection';
+import { newDecor, readDecor } from './decor';
 import type { Profile, Receipt } from './contracts';
 import { SHOP, STARTER_TOOLS } from './economy';
 import { TOOLS } from './tools';
@@ -19,6 +20,7 @@ export const newProfile = (): Profile => ({
   veteran: false,
   receipts: [],
   collection: newCollection(),
+  decor: newDecor(),
 });
 
 /** For whoever was already playing before the shop existed: they keep every tool they had, and nobody is off limits. */
@@ -68,6 +70,7 @@ export function loadProfile(): Profile | null {
       receipts: Array.isArray(saved.receipts) ? saved.receipts.map(readReceipt).filter((r) => r !== null) : [],
       // Profiles from before it existed start with an empty one
       collection: readCollection(saved.collection),
+      decor: readDecor(saved.decor),
     };
   } catch {
     return null;

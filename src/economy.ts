@@ -17,6 +17,8 @@ export const SHOP: ShopItem[] = [
     description: 'Más lento que los dedos, pero mucho más amable con la piel.' },
   { id: 'shaving-kit', name: 'Kit de afeitado', price: 130, tools: ['foam', 'razor'], upgrades: [], requires: [],
     description: 'Espuma y navaja para barbas y bigotes.' },
+  { id: 'fold-kit', name: 'Kit de pliegues', price: 140, tools: ['clamp', 'scraper'], upgrades: [], requires: [],
+    description: 'Dos tenazas para dejar un pliegue abierto y una espátula para vaciarlo.' },
   { id: 'strip', name: 'Tira de poros', price: 160, tools: ['strip'], upgrades: [], requires: [],
     description: 'Se pega, se seca y se lleva los puntos negros superficiales.' },
   { id: 'vacuum', name: 'Aspirador', price: 180, tools: ['vacuum'], upgrades: [], requires: [],
@@ -65,6 +67,8 @@ const NEEDS: Record<GoalKind, { all: ToolId[] } | { any: ToolId[] }> = {
   pimple: { all: ['needle', 'fingers'] },
   blackhead: { any: ['fingers', 'extractor', 'vacuum'] },
   hydration: { all: ['cream'] },
+  sebum: { all: ['clamp', 'scraper'] },
+  stone: { all: ['clamp', 'tweezers'] },
 };
 
 /** Infinity for tools the shop does not sell. */
@@ -93,8 +97,11 @@ export const articlesFor = (tools: ToolId[]): string[] =>
 /** Clients to serve before this one comes in. */
 export function clientsBefore(profile: Profile, client: Client): Client[] {
   if (!client.comesLast || profile.veteran) return [];
-  return CLIENTS.filter((c) => !c.comesLast && !profile.visits[c.id]);
+  return CLIENTS.filter((c) => !c.comesLast && !c.lure && !profile.visits[c.id]);
 }
+
+/** Whether they have heard of the place yet. */
+export const hasArrived = (profile: Profile, client: Client): boolean => !client.lure || profile.decor.owned.includes(client.lure);
 
 export function itemState(profile: Profile, item: ShopItem): ShopCard['state'] {
   const has = item.tools.every((t) => profile.tools.includes(t)) && item.upgrades.every((u) => profile.upgrades.includes(u));

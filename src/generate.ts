@@ -1,12 +1,20 @@
 import { distanceToBrow, isSkin, type Character } from './character';
 import { distance, inPolygon, lerp } from './geometry';
 import { eyeOpening } from './head';
+import { pouchToPlane } from './pouch';
 import { generateRares } from './rares';
 import { between, createRng, intBetween } from './rng';
 import type { Item, Kind, Point } from './types';
 
 /** Bump whenever the output for a given seed changes, so stale saves are discarded. */
 export const GENERATOR_VERSION = 3;
+
+/** What is in the pouch, in its space, with the radius in plane units: soft lumps, and stones between them. */
+const SEBUM = [
+  [-0.2, -0.07, 16], [-0.09, -0.12, 18], [0.03, -0.14, 19], [0.15, -0.12, 17], [0.24, -0.04, 14], [-0.12, 0, 15], [0.01, -0.03, 17],
+  [0.13, 0.01, 16], [-0.22, 0.04, 13], [-0.05, 0.1, 15], [0.17, 0.11, 13],
+];
+const STONES = [[-0.15, 0.1, 11], [0.07, 0.08, 12], [0.08, -0.07, 10.5], [0.21, 0.045, 11], [-0.04, 0.04, 10]];
 
 const FACE_BOX = { x0: 185, x1: 815, y0: 280, y1: 1005 };
 
@@ -133,6 +141,7 @@ export function generateItems(c: Character, seed: number, finds = true): Item[] 
     (p) => add('dust', p, between(rng, 15, 25)),
   );
   // --- Eyes ----------------------------------------------------------------
+  const reach = c.eyeReach ?? 1;
   const crusts = amount('crust');
   for (let i = 0; i < crusts; i++) {
     const index = i % c.eyes.length;
@@ -140,7 +149,7 @@ export function generateItems(c: Character, seed: number, finds = true): Item[] 
     const inner = eye.x < 500 ? 1 : -1;
     // They gather at the inner corner; the rest cling along the lashes of both lids.
     const corner = rng() < 0.3;
-    const x = eye.x + (corner ? inner * between(rng, 44, 54) : between(rng, -46, 46));
+    const x = eye.x + (corner ? inner * reach * between(rng, 44, 54) : reach * between(rng, -46, 46));
     const { top, bottom } = eyeOpening(c, index, x)!;
     const y = corner ? between(rng, top, bottom + 4) : rng() < 0.5 ? top + between(rng, -2, 1) : bottom + between(rng, -1, 2);
     add('crust', { x, y }, corner ? between(rng, 3.5, 5.5) : between(rng, 1.8, 3.6));
@@ -153,7 +162,7 @@ export function generateItems(c: Character, seed: number, finds = true): Item[] 
       const eye = c.eyes[side % c.eyes.length];
       const a = rng() * Math.PI * 2;
       const d = between(rng, 0.45, 1);
-      return { x: eye.x + Math.cos(a) * d * 60, y: eye.y + Math.sin(a) * d * 50 };
+      return { x: eye.x + Math.cos(a) * d * 60 * reach, y: eye.y + Math.sin(a) * d * 50 * reach };
     },
     (p) => {
       const gap = eyeOpening(c, side % c.eyes.length, p.x);
@@ -175,6 +184,11 @@ export function generateItems(c: Character, seed: number, finds = true): Item[] 
   const dry = fewest >= patches.length ? patches.length : amount('hydration');
   while (patches.length > dry) patches.splice(Math.floor(rng() * patches.length), 1);
   for (const p of patches) add('hydration', p, 38);
+
+  // --- Hidden in a fold, always in the same places give or take ------------
+  for (const [kind, places] of [['sebum', SEBUM], ['stone', STONES]] as const)
+    for (const [x, y, r] of places.slice(0, c.amounts[kind][1]))
+      add(kind, pouchToPlane(x + between(rng, -0.012, 0.012), y + between(rng, -0.008, 0.008)), r * between(rng, 0.92, 1.12));
 
   return finds ? [...items, ...generateRares(c, seed, items)] : items;
 }

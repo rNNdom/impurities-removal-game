@@ -4,7 +4,29 @@ import type { GoalKind, RareId, ToolId } from './types';
  * Shapes shared by the client, shop and interface code of stage 1. Agreed before the work was split:
  * changing one means telling whoever uses it.
  */
-export type ClientId = 'nico' | 'marta' | 'tomas' | 'anselmo' | 'don-popi';
+export type ClientId =
+  | 'nico' | 'marta' | 'tomas' | 'anselmo' | 'don-popi'
+  /** From far away: they only come once there is something in the place that draws them. */
+  | 'zib' | 'seta' | 'vlado' | 'brontes' | 'triz';
+
+/** Spots of the place that can be decorated. */
+export type DecorSlot = 'wall' | 'sign' | 'corner' | 'light';
+export type DecorId =
+  | 'wall-mint' | 'wall-coral' | 'wall-wood' | 'wall-stars'
+  | 'poster' | 'neon' | 'mirror'
+  | 'cactus' | 'ferns' | 'aquarium'
+  | 'lantern' | 'chandelier' | 'lava';
+
+export interface DecorItem {
+  id: DecorId;
+  slot: DecorSlot;
+  name: string;
+  description: string;
+  price: number;
+}
+
+/** What is up in each spot. */
+export type Placed = Partial<Record<DecorSlot, DecorId>>;
 
 /** Upgrades change how a tool plays, not just how fast it is. */
 export type UpgradeId = 'vacuum-double' | 'tweezers-firm' | 'strip-deep' | 'razor-wide';
@@ -25,6 +47,10 @@ export interface Client {
   thanks: Record<Stars, string>;
   /** Only comes in once every other client has been served at least once. */
   comesLast?: boolean;
+  /** Only comes in once this piece has been bought, whether or not it is up at the moment. */
+  lure?: DecorId;
+  /** What is said about them before they come. */
+  rumour?: string;
 }
 
 export interface ShopItem {
@@ -67,6 +93,7 @@ export interface Profile {
   /** Of the latest visits paid for, newest first. */
   receipts: Receipt[];
   collection: Collection;
+  decor: { owned: DecorId[]; placed: Placed };
 }
 
 /** Everything taken out so far. Only grows. */
@@ -133,6 +160,7 @@ export interface HubView {
   coins: number;
   clients: ClientCard[];
   shop: ShopCard[];
+  decor: DecorCard[];
   collection: CollectionView;
   sound: boolean;
   /** The browser refuses to store: whatever is earned from here on goes away with the page. */
@@ -152,6 +180,10 @@ export interface ClientCard {
   missing: string[];
   /** Names of whoever has to be served first. Empty for everyone who can come in already. */
   waitingFor: string[];
+  /** One of those from far away. */
+  stranger: boolean;
+  /** Has not come yet: until then there is only a rumour to show, and neither name nor face. */
+  away: boolean;
   /** This client has an unfinished visit. */
   inProgress: boolean;
   /** Image URL of the face, if there is one. */
@@ -171,9 +203,16 @@ export interface ShopCard {
   icon: ToolId;
 }
 
+export interface DecorCard extends DecorItem {
+  /** `stored` is owned but not up. */
+  state: 'placed' | 'stored' | 'available' | 'unaffordable';
+}
+
 export interface HubHandlers {
   onServe: (client: ClientId) => void;
   onBuy: (item: string) => void;
+  /** Buys a piece, puts it up or takes it down, whichever applies. */
+  onDecorate: (piece: string) => void;
   onSound: () => void;
 }
 

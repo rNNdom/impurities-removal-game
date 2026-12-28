@@ -1,6 +1,6 @@
 import type { Client, ClientId } from './contracts';
 
-/** Easiest first. */
+/** Easiest first; those from far away go after the ones from the neighbourhood. */
 export const CLIENTS: Client[] = [
   {
     id: 'nico',
@@ -71,6 +71,86 @@ export const CLIENTS: Client[] = [
       1: 'Me arde hasta el apellido. Pero ¡qué fresquito entra el aire!',
       2: '¡Mira tú, tenía cara debajo! Y no está nada mal.',
       3: '¡Una obra de arte! Voy a salir a que me dé el sol por primera vez.',
+    },
+  },
+  {
+    id: 'zib',
+    characterId: 'zib',
+    name: 'Zib',
+    title: 'Turista interestelar',
+    lure: 'neon',
+    rumour: 'Dicen que alguien busca una señal luminosa donde aterrizar. Un letrero bien brillante ayudaría.',
+    story: 'Cruzó cuatro galaxias mirando por encima del hombro. Guarda algo en la bolsa de la mejilla y asegura que es equipaje de mano.',
+    request: 'Vacíame la bolsa con cariño, humano. Y los puntos negros: son agujeros negros pequeños.',
+    pay: 260,
+    thanks: {
+      1: 'En mi planeta esto se considera una declaración de guerra. Pero leve.',
+      2: 'Aceptable, humano. Te borro de la lista de planetas prescindibles.',
+      3: '¡Brillo tanto que voy a volver sin encender los faros!',
+    },
+  },
+  {
+    id: 'seta',
+    characterId: 'seta',
+    name: 'Señor Seta',
+    title: 'Señor muy raro',
+    lure: 'ferns',
+    rumour: 'Hay un señor que solo entra donde hay sombra y plantas de bosque.',
+    story: 'Asegura que es contable. Nadie le ha preguntado por el sombrero, y él dice que no lleva sombrero.',
+    request: 'Quíteme las esporas, pero con discreción. La última vez brotó un vecino.',
+    pay: 280,
+    thanks: {
+      1: 'He pasado otoños menos duros, caballero.',
+      2: 'Muy correcto. Le dejaré una propina y puede que un brote.',
+      3: '¡Fresco como el rocío! Ya no me van a confundir con la guarnición.',
+    },
+  },
+  {
+    id: 'vlado',
+    characterId: 'vlado',
+    name: 'Conde Vlado',
+    title: 'Vampiro jubilado',
+    lure: 'chandelier',
+    rumour: 'Un noble muy pálido pregunta si aquí se trabaja a la luz de las velas.',
+    story: 'Lleva cuatrocientos años sin verse en un espejo. Sospecha que algo va mal por cómo lo miran los murciélagos.',
+    request: 'Las orejas, la nariz y esta sequedad de cripta. Y nada de ajo en la crema.',
+    pay: 360,
+    thanks: {
+      1: 'La estaca dolió menos. Y era una estaca grande.',
+      2: 'Espléndido. No puedo comprobarlo, pero le creo.',
+      3: '¡Me quitó trescientos años! Vuelvo a tener solo cien.',
+    },
+  },
+  {
+    id: 'brontes',
+    characterId: 'brontes',
+    name: 'Brontes',
+    title: 'Cíclope tímido',
+    lure: 'mirror',
+    rumour: 'Alguien muy grande no viene porque nunca ha cabido en un espejo.',
+    story: 'Cuida ovejas y no le gusta que lo miren a los ojos. Al ojo. Ya sabes.',
+    request: 'Con cuidado con el ojo, que es el único que tengo.',
+    pay: 420,
+    thanks: {
+      1: 'Se me ha caído una lágrima. Son cuatro litros, perdón por el suelo.',
+      2: 'Qué bien veo ahora. Hasta tengo buena cara desde los dos lados.',
+      3: '¡Las ovejas no me van a reconocer! ¡Voy a llorar otra vez, trae un cubo!',
+    },
+  },
+  {
+    id: 'triz',
+    characterId: 'triz',
+    name: 'Triz',
+    title: 'Mutante de alcantarilla',
+    lure: 'lava',
+    rumour: 'Algo se mueve en el desagüe. Lo atrae todo lo que burbujea y brilla en verde.',
+    story: 'Tres ojos, cuatro orejas y ninguna toalla propia. Le contaron que aquí no se asusta nadie.',
+    request: 'Hazme de todo. Y si encuentras una oreja más, no la tires.',
+    pay: 800,
+    thanks: {
+      1: '¡Ay! Me ha dolido en las cuatro orejas.',
+      2: 'Me veo guapísimo por triplicado.',
+      3: '¡Resplandezco! Bueno, eso ya lo hacía. ¡Pero ahora limpio!',
     },
   },
 ];

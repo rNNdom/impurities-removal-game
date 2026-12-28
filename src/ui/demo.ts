@@ -12,7 +12,9 @@ import '../hub.css';
 import { Sound } from '../audio';
 import type { AlbumCard, ClientCard, ClientId, CollectionView, ComboState, HubView, JarView, ShopCard } from '../contracts';
 import { DON_POPI } from '../character';
+import { decorate, decorCards, newDecor } from '../decor';
 import { Game } from '../game';
+import { newProfile } from '../profile';
 import { Stage } from '../scene/stage';
 import { TOOLS, toolById } from '../tools';
 import type { GoalKind, Rare, RareId, ToolId } from '../types';
@@ -27,7 +29,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const options = new URLSearchParams(location.search);
 const long = options.has('long');
 
-interface Person extends Omit<ClientCard, 'missing' | 'waitingFor' | 'inProgress'> { needs: ToolId[] }
+interface Person extends Omit<ClientCard, 'missing' | 'waitingFor' | 'inProgress' | 'stranger' | 'away'> { needs: ToolId[] }
 const people: Person[] = [
   { id: 'nico', name: 'Nico', title: 'Adolescente', pay: 60, visits: 4, bestStars: 3, needs: [],
     story: 'Hoy es su primera cita y lleva desde las seis de la mañana frente al espejo.',
@@ -67,6 +69,7 @@ const articles: Article[] = [
 
 let coins = Number(options.get('coins') ?? 175);
 let current: ClientId | null = 'marta';
+let decor = newDecor();
 const tools = new Set<ToolId>(['brush', 'gauze', 'tweezers', 'needle', 'fingers', 'roller']);
 const bought = new Set(['roller']);
 let portrait: string | undefined;
@@ -107,8 +110,11 @@ function view(): HubView {
     sound,
     collection,
     unsaved: options.has('unsaved'),
+    decor: decorCards({ ...newProfile(), coins, decor }),
     clients: people.map(({ needs, ...person }) => ({
       ...person,
+      stranger: false,
+      away: false,
       missing: needs.filter((t) => !tools.has(t)).map((t) => toolById(t).name),
       waitingFor: person.id === 'don-popi' ? people.filter((p) => p.id !== 'don-popi' && !p.visits).map((p) => p.name) : [],
       inProgress: person.id === current,
@@ -158,6 +164,11 @@ const hub = createHub(document.body, {
     coins -= item.price;
     bought.add(id);
     item.tools.forEach((t) => tools.add(t));
+    hub.update(view());
+  },
+  onDecorate(id) {
+    const after = decorate({ ...newProfile(), coins, decor }, id);
+    if (after) ({ coins, decor } = after);
     hub.update(view());
   },
   onSound() {

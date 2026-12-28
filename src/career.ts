@@ -2,7 +2,8 @@ import { characterById, type Character } from './character';
 import { clientById, CLIENTS } from './clients';
 import { collectionView, collectItems } from './collection';
 import type { Client, ClientId, Collection, HubView, JarView, Profile, Receipt, UpgradeId } from './contracts';
-import { articlesFor, bountyOf, buy, clientsBefore, itemState, missingTools, payFor, recordVisit, SHOP } from './economy';
+import { decorate, decorCards } from './decor';
+import { articlesFor, bountyOf, buy, clientsBefore, hasArrived, itemState, missingTools, payFor, recordVisit, SHOP } from './economy';
 import { Game } from './game';
 import { hasProfile, loadProfile, newProfile, saveProfile, veteranProfile } from './profile';
 import { formatSize, rareById } from './rares';
@@ -92,6 +93,13 @@ export function purchase(career: Career, item: string): void {
   if (career.game) career.game.upgrades = upgradesOf(career.profile);
 }
 
+/** Buys a piece for the place, puts it up or takes it down. */
+export function redecorate(career: Career, piece: string): void {
+  syncProfile(career);
+  const after = decorate(career.profile, piece);
+  if (after) store(career, after);
+}
+
 /** Pays for the current visit once it is finished. */
 export function collect(career: Career): void {
   syncProfile(career);
@@ -138,7 +146,7 @@ export const startVisit = (profile: Profile, id: ClientId): Game =>
 
 /** Whether a new visit can start. One already in progress can always go on. */
 export const canServe = (profile: Profile, client: Client): boolean =>
-  !clientsBefore(profile, client).length && !missingTools(kindsOf(characterOf(client)), profile.tools).length;
+  hasArrived(profile, client) && !clientsBefore(profile, client).length && !missingTools(kindsOf(characterOf(client)), profile.tools).length;
 
 export function hubView({ profile, game, unsaved, visitUnsaved }: Career, portraits: ReadonlyMap<ClientId, string>, sound = true): HubView {
   const current = game && clientOf(game).id;
@@ -148,17 +156,22 @@ export function hubView({ profile, game, unsaved, visitUnsaved }: Career, portra
     collection: collectionView(profile.collection),
     unsaved: unsaved || visitUnsaved,
     clients: CLIENTS.map((client) => {
-      const { id, name, title, story, request, pay } = client;
+      const { id, title, story, request, pay } = client;
+      // A visit under way settles it, even if the profile was lost
+      const away = !hasArrived(profile, client) && id !== current;
       return {
-        id, name, title, story, request, pay,
+        id, pay, away,
+        stranger: !!client.lure,
+        ...(away ? { name: 'Alguien', title: 'Todavía no ha venido', story: '', request: client.rumour! } : { name: client.name, title, story, request }),
         visits: profile.visits[id]?.count ?? 0,
         bestStars: profile.visits[id]?.bestStars ?? null,
         missing: articlesFor(missingTools(kindsOf(characterOf(client)), profile.tools)),
         waitingFor: clientsBefore(profile, client).map((c) => c.name),
         inProgress: id === current,
-        portrait: portraits.get(id),
+        portrait: away ? undefined : portraits.get(id),
       };
     }),
+    decor: decorCards(profile),
     shop: SHOP.map((item) => {
       const { id, name, description, price } = item;
       const state = itemState(profile, item);

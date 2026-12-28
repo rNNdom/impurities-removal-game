@@ -75,11 +75,12 @@ describe('storage', () => {
 
     it('so does the profile, with nothing collected yet', () => {
       data.set('popina:profile', stage1.profile);
-      const { collection, tools, ...rest } = loadProfile()!;
+      const { collection, decor, tools, ...rest } = loadProfile()!;
       const { tools: before, ...old } = JSON.parse(stage1.profile);
       expect(rest).toEqual(old);
       expect([...tools].sort()).toEqual([...before].sort());
       expect(collection).toEqual({ jar: {}, album: {}, bestCombo: 0 });
+      expect(decor).toEqual({ owned: ['wall-mint'], placed: { wall: 'wall-mint' } });
     });
   });
 

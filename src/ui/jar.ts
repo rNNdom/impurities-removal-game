@@ -3,16 +3,18 @@ import { createRng } from '../rng';
 import type { GoalKind } from '../types';
 
 /** What can be told apart inside the glass. Every hair ends up in the same tangle, wherever it grew. */
-export type Layer = 'grime' | 'pimple' | 'blackhead' | 'crust' | 'ingrown' | 'hair' | 'dust';
+export type Layer = 'sebum' | 'stone' | 'grime' | 'pimple' | 'blackhead' | 'crust' | 'ingrown' | 'hair' | 'dust';
 
 const LAYER_OF: Partial<Record<GoalKind, Layer>> = {
-  grime: 'grime', pimple: 'pimple', blackhead: 'blackhead', crust: 'crust', ingrown: 'ingrown', dust: 'dust',
+  sebum: 'sebum', stone: 'stone', grime: 'grime', pimple: 'pimple', blackhead: 'blackhead', crust: 'crust', ingrown: 'ingrown', dust: 'dust',
   beard: 'hair', mustache: 'hair', brow: 'hair', nose: 'hair', ear: 'hair',
 };
 /** From the bottom up: what is wet and heavy sinks, dust settles on top. Always the same, so layers never swap places. */
-const SETTLED: Layer[] = ['grime', 'pimple', 'blackhead', 'crust', 'ingrown', 'hair', 'dust'];
+const SETTLED: Layer[] = ['stone', 'sebum', 'grime', 'pimple', 'blackhead', 'crust', 'ingrown', 'hair', 'dust'];
 
 export const LAYERS: Record<Layer, { name: string; color: string }> = {
+  sebum: { name: 'Sebo', color: '#d7a72f' },
+  stone: { name: 'Piedras de sebo', color: '#ece0ba' },
   grime: { name: 'Mugre de ojos', color: '#666d47' },
   pimple: { name: 'Espinillas', color: '#efdf9f' },
   blackhead: { name: 'Puntos negros', color: '#7a5433' },
@@ -121,6 +123,19 @@ const PIECES: Record<Layer, (c: Context, site: Site, g: number) => void> = {
     c.lineTo(...corner(4, 0.9));
     c.fillStyle = '#fff0b8a0';
     c.fill();
+  },
+  // Fat, shiny lumps melting into each other
+  sebum(c, { x, y, a, b, c: v }, g) {
+    dot(c, x, y, g * (0.75 + b * 0.5), g * (0.55 + a * 0.25), pick(['#d7a72f', '#e6bd4d', '#c6942a', '#dfb03c'], v), (a - 0.5) * 0.8);
+    dot(c, x - g * 0.2, y - g * 0.22, g * 0.3, g * 0.1, '#fff3c0c0', -0.4);
+  },
+  // Pale, dry and full of holes
+  stone(c, { x, y, a, b, c: v }, g) {
+    const r = g * (0.55 + b * 0.35);
+    dot(c, x + 0.15, y + 0.3, r, r * 0.85, '#8a743c90');
+    dot(c, x, y, r, r * 0.85, pick(['#efe4c0', '#e4d5a6', '#f6eed6'], v), a * 3);
+    dot(c, x + r * 0.3, y - r * 0.1, r * 0.16, r * 0.13, '#a88f54');
+    dot(c, x - r * 0.25, y + r * 0.25, r * 0.13, r * 0.1, '#a88f54');
   },
   // Greasy smears
   grime(c, { x, y, a, b, c: v }, g) {

@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { Character } from '../character';
+import type { DecorId, Placed } from '../contracts';
 import { isDeep, isHair, type Game } from '../game';
 import { clamp, lerp } from '../geometry';
+import { overPouch, planeToPouch, SCULPT, toPouch, type Lip } from '../pouch';
 import { closeUpYaw, halfWidth, headNormal, headZ, isEyeItem, itemNormal, itemPosition, ORIGIN, pickFace, surfaceNormal, surfaceZ, toWorld, UNIT } from '../head';
 import { reducedMotion } from '../motion';
 import { phaseOf } from '../rares';
@@ -11,10 +13,14 @@ import { toolById } from '../tools';
 import type { Item, Point, Rare, ToolId } from '../types';
 import { Batch } from './batch';
 import { createClogGeometry, createClogMaterial } from './clog';
-import { createBust, createEar, createEye, createHeadGeometry, createLocks, createTowel, createWall, type Eye } from './body';
+import { createBust, createEar, createEye, createHeadGeometry, createLocks, createSculptedEye, createTowel, type Eye } from './body';
+import { createChair, createDecor, createSample } from './decor';
 import { SkinLayers } from './layers';
+import { createOddities } from './oddities';
 import { createFind, createTrophy, pullLength, type FindLook, type FindModel, type Trophy } from './finds';
-import { createSkinMaterial, dressSkin, TOOL_DENTS, type SkinUniforms } from './skin';
+import { PouchView } from './pouch-view';
+import { sculptureOf, type Sculpture } from './sculpt';
+import { createFoldingShadow, createSkinMaterial, dressSkin, TOOL_DENTS, type SkinUniforms } from './skin';
 import { extrusionShape, hairShape, noise, Strand } from './strand';
 import { createFinger, createIcon, createTool, type ToolModel } from './tool-models';
 
@@ -140,9 +146,16 @@ export class Stage {
   readonly layers = new SkinLayers();
   private readonly skin = createSkinMaterial(this.layers);
   private readonly uniforms: SkinUniforms = this.skin.uniforms;
+  /** The same skin for faces that are sculptures. */
+  private readonly foldingSkin = createSkinMaterial(this.layers, this.uniforms);
+  private readonly foldingShadow = createFoldingShadow(this.uniforms);
+  private pouch: PouchView | null = null;
   /** Who is sitting in front: everything below, up to `game`, belongs to this character. */
   private character: Character | null = null;
   private body: THREE.Object3D[] = [];
+  /** Of pimples and plugs, for those who are not quite human. */
+  private goo: [THREE.Color, THREE.Color] | undefined;
+  private decor: THREE.Group = createDecor({});
   private eyes: Eye[] = [];
   private faceMesh!: THREE.Mesh;
   /** Things already out of the scene, freed after the next frame so their shaders can be reused by whatever replaced them. */
@@ -227,7 +240,7 @@ export class Stage {
     fill.position.set(8, 1, 7);
     const rim = new THREE.DirectionalLight('#ffd9c0', 1.3);
     rim.position.set(6, 5, -5);
-    this.scene.add(key, key.target, fill, rim, createWall());
+    this.scene.add(key, key.target, fill, rim, this.decor);
 
     this.scene.add(this.head);
     for (const f of this.fingers) {
@@ -242,10 +255,16 @@ export class Stage {
   private buildBody(c: Character): void {
     for (const part of this.body) {
       part.removeFromParent();
-      this.retired.push(() => disposeTree(part, this.skin.material));
+      this.retired.push(() => disposeTree(part, this.skin.material, this.foldingSkin.material));
     }
+    this.character = c;
     const painted = dressSkin(this.skin, c);
     if (painted) this.retired.push(() => painted.dispose());
+
+    const sculpture = sculptureOf(c);
+    const { goo } = c.palette;
+    this.goo = goo && [new THREE.Color(goo.deep), new THREE.Color(goo.pale)];
+    if (sculpture) return this.placeSculpture(c, sculpture);
 
     const geometry = createHeadGeometry(c);
     this.bumps = geometry.getAttribute('aBump') as THREE.BufferAttribute;
@@ -257,12 +276,26 @@ export class Stage {
     caster.castShadow = true;
     caster.scale.setScalar(0.992);
     this.eyes = c.eyes.map((_, i) => createEye(c, i));
-    const head = [caster, this.faceMesh, createTowel(c), ...(c.locks.length ? [createLocks(c)] : []), ...c.ears.map((_, i) => createEar(c, i)), ...this.eyes.map((e) => e.root)];
+    const oddities = createOddities(c);
+    const head = [caster, this.faceMesh, ...(c.towelStyle ? [createTowel(c, c.towelStyle)] : []), ...(oddities ? [oddities] : []), ...(c.locks.length ? [createLocks(c)] : []), ...c.ears.map((_, i) => createEar(c, i)), ...this.eyes.map((e) => e.root)];
     const bust = createBust(c);
     this.head.add(...head);
     this.scene.add(bust);
     this.body = [...head, bust];
-    this.character = c;
+  }
+
+  private placeSculpture(c: Character, { skin, rest }: Sculpture): void {
+    skin.setAttribute('aBump', new THREE.BufferAttribute(new Float32Array(skin.getAttribute('position').count * 4), 4));
+    this.bumps = skin.getAttribute('aBump') as THREE.BufferAttribute;
+    this.indexVertices(skin);
+    this.faceMesh = new THREE.Mesh(skin, this.foldingSkin.material);
+    this.faceMesh.customDepthMaterial = this.foldingShadow;
+    this.eyes = c.eyes.map((_, i) => createSculptedEye(c, i));
+    const matte = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
+    const others = rest.map((geometry) => new THREE.Mesh(geometry, matte));
+    for (const mesh of [this.faceMesh, ...others]) mesh.castShadow = mesh.receiveShadow = true;
+    this.body = [this.faceMesh, ...others, ...this.eyes.map((e) => e.root)];
+    this.head.add(...this.body);
   }
 
   private retireBatch(batch: Batch): void {
@@ -289,6 +322,10 @@ export class Stage {
     // From here on, everything is built for the new one
     this.game = game;
     if (game.character !== this.character) this.buildBody(game.character);
+    this.pouch?.dispose();
+    this.pouch = game.pouch && sculptureOf(game.character) ? new PouchView(game.pouch, game.items, this.faceMesh) : null;
+    if (this.pouch) this.head.add(this.pouch.root);
+    this.followFold();
     this.bumps.array.fill(0);
     this.bumps.clearUpdateRanges();
     this.bumps.needsUpdate = true;
@@ -362,8 +399,8 @@ export class Stage {
       rim: new Batch(head, new THREE.TorusGeometry(0.98, 0.17, 5, 18).scale(1, 1, 0.4), new THREE.MeshStandardMaterial({ color: this.game.character.palette.pore, roughness: 0.55 }), blackheads),
       hole: new Batch(head, new THREE.CircleGeometry(0.98, 18).translate(0, 0, 0.1), new THREE.MeshStandardMaterial({ color: '#4a2416', roughness: 0.9 }), blackheads),
       cap: new Batch(head, createClogGeometry(), createClogMaterial(this.uniforms.uNoise.value), blackheads),
-      head: new Batch(head, new THREE.SphereGeometry(0.56, 20, 6, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2).scale(1, 1, 0.34), new THREE.MeshPhysicalMaterial({ color: '#f2d894', roughness: 0.3, clearcoat: 0.8 }), pimples),
-      dot: new Batch(head, new THREE.CircleGeometry(0.1, 14), new THREE.MeshStandardMaterial({ color: '#a8743a', roughness: 0.4 }), pimples),
+      head: new Batch(head, new THREE.SphereGeometry(0.56, 20, 6, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2).scale(1, 1, 0.34), new THREE.MeshPhysicalMaterial({ color: this.goo?.[1] ?? '#f2d894', roughness: 0.3, clearcoat: 0.8 }), pimples),
+      dot: new Batch(head, new THREE.CircleGeometry(0.1, 14), new THREE.MeshStandardMaterial({ color: this.goo?.[0] ?? '#a8743a', roughness: 0.4 }), pimples),
     };
     // Finds first: the blackheads around them rest on their bump
     for (const item of [...items].sort((a, b) => Number(!!b.rare) - Number(!!a.rare)))
@@ -474,7 +511,7 @@ export class Stage {
       if (out > 0 && l.closing < 0) {
         l.strand ??= this.addStrand(0.32);
         l.strand.update(extrusionShape({
-          root: root.clone().addScaledVector(normal, -r * 0.4), normal, ...plugSize(item), seed: item.seed, kind: 'plug',
+          root: root.clone().addScaledVector(normal, -r * 0.4), normal, ...plugSize(item), seed: item.seed, goo: this.goo, kind: 'plug',
           straight: this.gripPose?.item === item && this.gripPose.tool === 'vacuum',
         }, out));
       }
@@ -484,7 +521,7 @@ export class Stage {
       if (out > 0 && l.closing < 0) {
         l.strand ??= this.addStrand(0.2);
         l.strand.update(extrusionShape({
-          root: root.clone().addScaledVector(normal, -r * 0.15), normal, radius: r * 0.3, seed: item.seed, length: r * 5.4, kind: 'pus',
+          root: root.clone().addScaledVector(normal, -r * 0.15), normal, radius: r * 0.3, seed: item.seed, goo: this.goo, length: r * 5.4, kind: 'pus',
         }, out));
       }
     } else if (l.closing < 0) this.poseIngrown(l, root, r, out);
@@ -710,10 +747,16 @@ export class Stage {
 
   // --- Eyes ----------------------------------------------------------------
 
+  /** The closest one. */
+  private eyeOf(p: Point): number {
+    const away = this.game.character.eyes.map((e) => Math.hypot(p.x - e.x, p.y - e.y));
+    return away.indexOf(Math.min(...away));
+  }
+
   /** Where something on the eye area goes: on a lid, in its own space, or straight on the face. */
   private eyeSeat(item: Item, x: number, y: number, turn = 0): { parent: THREE.Object3D; position: THREE.Vector3; rotation: THREE.Quaternion } {
     const c = this.game.character;
-    const index = Math.abs(item.x - c.eyes[0].x) < Math.abs(item.x - c.eyes[1].x) ? 0 : 1;
+    const index = this.eyeOf(item);
     const eye = this.eyes[index];
     const position = v3(toWorld(x, y, surfaceZ(c, x, y)));
     const rotation = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), v3(surfaceNormal(c, x, y)));
@@ -877,7 +920,8 @@ export class Stage {
       this.marks.push({ x: item.x, y: item.y, radius: item.kind === 'blackhead' ? item.r * 3 + 4 : item.r * (find ? 2.2 : 2.8), age: 0, life: item.kind === 'blackhead' ? 6 : 12 });
       if (item.kind === 'pimple') {
         this.pain = 1;
-        for (let k = 0; k < 12; k++) this.drop(at, normal, item.r * UNIT * random(0.09, 0.26), item.rare?.golden ? '#e3b64c' : k % 5 ? '#fbf0cd' : '#c9402f');
+        const { palette } = this.game.character;
+        for (let k = 0; k < 12; k++) this.drop(at, normal, item.r * UNIT * random(0.09, 0.26), item.rare?.golden ? '#e3b64c' : k % 5 ? (palette.goo?.pale ?? '#fbf0cd') : (palette.blood ?? '#c9402f'));
       }
       if (item.kind === 'ingrown') this.pain = 0.8;
       this.kick = 1;
@@ -889,6 +933,26 @@ export class Stage {
       const color = item.kind === 'crust' ? '#dcb95c' : '#4d3b2b';
       for (let k = 0; k < 3; k++) this.drop(at, normal, item.r * UNIT * random(0.1, 0.25), color);
       if (!this.game.items.some((i) => isEyeItem(i) && i.hp > 0 && Math.abs(i.x - item.x) < 140)) this.sparkle(at, normal, 6);
+    }
+    if (item.kind === 'stone' && this.pouch) {
+      const mesh = this.pouch.take(item);
+      if (mesh) {
+        this.head.add(mesh);
+        for (let k = 0; k < 6; k++) this.drop(mesh.position, this.pouch.outwards, item.r * UNIT * random(0.08, 0.2), k % 2 ? '#eadfb9' : '#cdbb86', true);
+        this.debris.push({
+          object: mesh, velocity: this.pouch.outwards.clone().multiplyScalar(2.4).add(new THREE.Vector3(random(-0.4, 0.8), 2.2, 0)),
+          spin: new THREE.Vector3(random(-6, 6), random(-6, 6), 3), gravity: 7, age: 0, life: 1.3,
+          dispose: () => { mesh.removeFromParent(); mesh.geometry.dispose(); },
+        });
+      }
+      this.pouch.pouch.nudge(0.5, 0.7);
+      this.kick = 1;
+    }
+    if (item.kind === 'sebum' && this.pouch) {
+      const { x, y } = planeToPouch(item);
+      const from = this.pouch.touch(x, y);
+      for (let k = 0; k < 10; k++) this.drop(from, new THREE.Vector3(random(-0.4, 0.4), 0.2, 1), item.r * UNIT * random(0.1, 0.28), k % 3 ? '#e2b740' : '#f3d67a');
+      this.kick = 0.7;
     }
     if (item.kind === 'dust') this.layers.splat('dust', item, item.r * 1.9, -1, 0.75);
     if (item.kind === 'hydration') {
@@ -1077,6 +1141,7 @@ export class Stage {
     this.releaseHair();
     this.springs.forEach((s) => (s.target = 0));
     this.gripTip = null;
+    this.pouch?.pull(null);
     const held = before && this.finds.get(before.item.id);
     if (held) held.loose = 0;
     if (before) for (const item of [before.item, ...before.companions]) this.refresh(item);
@@ -1130,6 +1195,20 @@ export class Stage {
       this.updateGrip(model, size, dt);
       return;
     }
+    if (this.toolId === 'clamp' && this.pouch?.pouch.free === 0) model.root.visible = false; // both are in use
+    const lip = this.pouch?.pouch.grab?.lip;
+    if (this.pouch && lip) {
+      model.root.visible = false;
+      if (this.toolId !== 'fingers') return; // the clamp draws itself on the lip
+      for (const [i, { tip, along }] of this.pouch.grip(lip).entries()) {
+        const finger = this.fingers[i];
+        finger.visible = true;
+        finger.scale.setScalar(0.62);
+        finger.position.copy(tip);
+        this.orient(finger.quaternion, along, new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion));
+      }
+      return;
+    }
     if (!this.pointer) return;
     const c = this.game.character;
     const p = this.pointer;
@@ -1140,13 +1219,17 @@ export class Stage {
     const { right, up } = this.frameAt(normal);
     const id = this.toolId;
     const [n, r, u] = ({
-      gauze: [1, 0, -0.05], brush: [0.85, 0.35, -0.5], razor: [0.62, 0.05, -0.8], foam: [0.7, 0.4, -0.6],
+      gauze: [1, 0, -0.05], brush: [0.85, 0.35, -0.5], scraper: [0.8, 0.5, -0.6], clamp: [0.9, 0.3, -0.7], razor: [0.62, 0.05, -0.8], foam: [0.7, 0.4, -0.6],
       vacuum: [0.95, 0.15, -0.3], roller: [0.6, 0.1, -0.8], fingers: [0.5, 0, -0.85],
     } as Partial<Record<ToolId, number[]>>)[id] ?? [0.55, 0.5, -0.65];
     const direction = normal.clone().multiplyScalar(n).addScaledVector(right, r).addScaledVector(up, u);
     const gap = id === 'foam' ? 0.4 : this.pressed ? 0 : 0.14;
     const covered = id === 'razor' ? 0.05 * size : 0;
     const target = v3(toWorld(p.x, p.y, surfaceZ(c, p.x, p.y))).addScaledVector(normal, gap * size + covered);
+    if (this.pouch && (id === 'scraper' || id === 'tweezers')) {
+      const inside = planeToPouch(p);
+      if (overPouch(inside)) target.copy(this.pouch.touch(inside.x, inside.y));
+    }
     const q = new THREE.Quaternion();
     this.orient(q, direction, right);
     const follow = 1 - Math.exp(-dt * 34);
@@ -1188,8 +1271,9 @@ export class Stage {
     const g = this.gripPose!;
     const c = this.game.character;
     const lesion = this.lesions.get(g.item.id);
-    const base = lesion?.base ?? v3(itemPosition(c, g.item));
-    const normal = lesion?.normal ?? v3(itemNormal(c, g.item));
+    const tucked = this.pouch?.spot(g.item);
+    const base = lesion?.base ?? tucked ?? v3(itemPosition(c, g.item));
+    const normal = tucked ? this.pouch!.outwards.clone() : lesion?.normal ?? v3(itemNormal(c, g.item));
     const { right, up } = this.frameAt(normal);
     const f = Math.min(1.15, g.force);
     const r = g.item.r * UNIT;
@@ -1237,6 +1321,14 @@ export class Stage {
       direction = normal.clone().multiplyScalar(0.42 + g.progress * 0.3).addScaledVector(right, 0.75).addScaledVector(up, -0.45);
       dents[2].set(base.x, base.y, base.z, r * 1.2);
       centre.target = r * f * (g.item.kind === 'ingrown' ? 0.8 : -0.4);
+    } else if (tucked) {
+      // A stone rocks in its bed, and comes out bit by bit
+      const pull = this.pullDirection({ normal }, g);
+      const by = pull.clone().multiplyScalar(r * (0.18 * f + 1.7 * (1 - g.item.hp) ** 1.4)).add(shake.multiplyScalar(1.6));
+      this.pouch!.pull(g.item, by);
+      position.add(by).addScaledVector(normal, r * 0.55);
+      direction = normal.clone().addScaledVector(right, 0.7).addScaledVector(up, -0.7);
+      model.press?.(1);
     } else {
       // Tweezers: skin tents around the root while the hair resists
       const pull = this.pullDirection({ normal }, g);
@@ -1318,7 +1410,7 @@ export class Stage {
     const size = plugSize(item);
     const strand = new Strand(0.32);
     strand.update(extrusionShape(
-      { root: new THREE.Vector3(), normal: new THREE.Vector3(0, 0, 1), ...size, seed: item.seed, kind: 'plug', straight: true }, 1));
+      { root: new THREE.Vector3(), normal: new THREE.Vector3(0, 0, 1), ...size, seed: item.seed, goo: this.goo, kind: 'plug', straight: true }, 1));
     strip.group.add(strand.mesh);
     strip.plugs.push({
       strand, length: size.length,
@@ -1575,7 +1667,7 @@ export class Stage {
 
   /** Screen position of an item. */
   project(item: Item): Point {
-    return this.toScreen(v3(itemPosition(this.game.character, item)));
+    return this.toScreen(this.pouch?.spot(item) ?? v3(itemPosition(this.game.character, item)));
   }
 
   private toScreen(point: THREE.Vector3): Point {
@@ -1657,6 +1749,10 @@ export class Stage {
       if (t >= 1) this.dropPuff(p);
     }
     this.puffs = this.puffs.filter((p) => p.age < p.life);
+    if (this.pouch) {
+      this.pouch.update(dt, this.camera.position, this.toolId === 'clamp');
+      this.followFold();
+    }
     this.updateFace();
   }
 
@@ -1682,6 +1778,49 @@ export class Stage {
     }
   }
 
+  /** The skin around the pouch takes along what is on it. */
+  private followFold(): void {
+    const { pouch, uniforms } = this;
+    if (!pouch) return;
+    const { state } = pouch.pouch;
+    uniforms.uFold.value.set(state.upper, state.lower, state.upperAt, state.lowerAt);
+    uniforms.uSway.value.set(state.sway.x, state.sway.y, state.sway.z);
+    uniforms.uClean.value = pouch.clean;
+  }
+
+  /** Where the pointer is over the pouch, in its space, or null away from it unless `anywhere` will do. With `lumps`, the ones under it count wherever they are. */
+  pickPouch(screen: Point, anywhere = false, lumps = false): Point | null {
+    if (!this.pouch) return null;
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2((screen.x / this.width) * 2 - 1, 1 - (screen.y / this.height) * 2), this.camera);
+    const lump = lumps && this.pouch.pick(ray.ray);
+    const { origin, direction } = ray.ray;
+    // On a plane level with the lips
+    const at = (t: number) => {
+      const p = origin.clone().addScaledVector(direction, t);
+      return toPouch({ x: p.x / (SCULPT.scale / 100), y: (p.y - (600 - SCULPT.y) / 100) / (SCULPT.scale / 100), z: p.z / (SCULPT.scale / 100) });
+    };
+    const [a, b] = [at(0), at(1)];
+    if (b.z >= a.z) return null;
+    const q = at((a.z - (lump ? lump.z : 0.2)) / (a.z - b.z));
+    if (lump) return { x: q.x - lump.dx, y: q.y - lump.dy };
+    return anywhere || overPouch(q) ? { x: q.x, y: q.y } : null;
+  }
+
+  /** A clamp has just closed on a lip. */
+  bite(lip: Lip): void {
+    this.pouch?.bit(lip);
+    this.kick = 0.6;
+  }
+
+  /** Sticky drops from the edge of the pouch. */
+  unseal(): void {
+    if (!this.pouch) return;
+    this.kick = 1;
+    const at = this.pouch.touch(0, 0);
+    for (let k = 0; k < 9; k++) this.drop(at, new THREE.Vector3(0.3, 0, 1), random(0.03, 0.07), '#e2b740');
+  }
+
   private updateFace(): void {
     const { done, total } = this.game.tally();
     const mood = lerp(-0.45, 1, done / total) - this.pain * 1.1;
@@ -1695,7 +1834,7 @@ export class Stage {
     const blink = this.time % 4.7 < 0.14 ? 1 : 0;
     this.eyes.forEach((eye, index) => {
       const at = c.eyes[index];
-      const pending = this.game.items.filter((i) => isEyeItem(i) && Math.abs(i.x - at.x) < 80);
+      const pending = this.game.items.filter((i) => isEyeItem(i) && this.eyeOf(i) === index);
       const dirt = pending.length ? pending.filter((i) => i.hp > 0).length / pending.length : 0;
       eye.white.color.set('#ffffff').lerp(new THREE.Color('#f2b8a6'), dirt * 0.8);
       // An eye being wiped half closes and waits without blinking
@@ -1726,8 +1865,9 @@ export class Stage {
    * Draws the given games, seen from the front, into 2D canvases. They can belong to anyone: whoever
    * was in front, what covers their skin, the view and any strip in place are put back afterwards.
    * `keepFace: false` saves that work when the next thing to happen is another `load`.
+   * `plain` leaves the decoration out, for pictures that will outlive it.
    */
-  portraits(shots: { game: Game; canvas: HTMLCanvasElement }[], { keepFace = true } = {}): void {
+  portraits(shots: { game: Game; canvas: HTMLCanvasElement }[], { keepFace = true, plain = false } = {}): void {
     const current = this.game;
     const saved = { view: { ...this.view }, goal: { ...this.goal }, pointer: this.pointer, w: this.width, h: this.height, ratio: this.renderer.getPixelRatio() };
     const { framed, time, pain, kick, strip, gripPose, marks, shown, waiting } = this;
@@ -1741,6 +1881,8 @@ export class Stage {
     shown?.halo.removeFromParent();
     this.shown = null;
     this.pointer = null;
+    const { decor } = this;
+    if (plain) this.hang(createDecor({}));
     for (const { game, canvas } of shots) {
       this.load(game);
       this.uniforms.uSmile.value = 0;
@@ -1751,6 +1893,11 @@ export class Stage {
       for (let i = 0; i < 40; i++) this.update(0.001);
       this.render();
       canvas.getContext('2d')!.drawImage(this.canvas, 0, 0, canvas.width, canvas.height);
+    }
+    if (plain) {
+      const bare = this.decor;
+      this.hang(decor);
+      disposeTree(bare);
     }
     if (keepFace) this.load(current);
     this.resize(saved.w, saved.h, saved.ratio);
@@ -1773,6 +1920,81 @@ export class Stage {
     this.layers.restore(layers);
     this.placeCamera();
     if (framed) this.render();
+  }
+
+  private hang(decor: THREE.Group): void {
+    this.decor.removeFromParent();
+    this.decor = decor;
+    this.scene.add(decor);
+  }
+
+  /** Changes what is on the wall behind whoever is sitting. */
+  decorate(placed: Placed): void {
+    const before = this.decor;
+    this.hang(createDecor(placed));
+    this.retired.push(() => disposeTree(before));
+  }
+
+  /** Renders a scene into a picture of its own, leaving the visible canvas as it was. */
+  private still(scene: THREE.Scene, camera: THREE.PerspectiveCamera, width: number, height: number): HTMLCanvasElement {
+    const image = Object.assign(document.createElement('canvas'), { width, height });
+    const ratio = this.renderer.getPixelRatio();
+    const before = this.renderer.getSize(new THREE.Vector2());
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(width, height, false);
+    this.renderer.setClearColor(0x000000, 0);
+    this.renderer.render(scene, camera);
+    image.getContext('2d')!.drawImage(this.canvas, 0, 0);
+    this.renderer.setPixelRatio(ratio);
+    this.renderer.setSize(before.x, before.y, false);
+    return image;
+  }
+
+  /** The place with nobody in it. */
+  roomImage(width: number, height: number): HTMLCanvasElement {
+    const { shadow } = this.key;
+    const frustum = shadow.camera;
+    const { left, right, top, bottom } = frustum;
+    const { position, target } = this.key;
+    const [from, to] = [position.clone(), target.position.clone()];
+    // The shadow usually covers just the face
+    Object.assign(frustum, { left: -14, right: 14, top: 12, bottom: -12 });
+    frustum.updateProjectionMatrix();
+    position.set(-6.5, 7, 9);
+    target.position.set(0, 0, 0);
+    target.updateMatrixWorld();
+    const present = [this.head, ...this.body.filter((part) => part.parent === this.scene)];
+    for (const part of present) part.visible = false;
+    const chair = createChair();
+    this.scene.add(chair);
+    const camera = new THREE.PerspectiveCamera(FOV, width / height, 0.1, 120);
+    // Far enough back for both sides of the wall to fit
+    camera.position.set(0, -0.2, 26 / camera.aspect);
+    const image = this.still(this.scene, camera, width, height);
+    chair.removeFromParent();
+    disposeTree(chair);
+    for (const part of present) part.visible = true;
+    Object.assign(frustum, { left, right, top, bottom });
+    frustum.updateProjectionMatrix();
+    position.copy(from);
+    target.position.copy(to);
+    target.updateMatrixWorld();
+    if (this.framed) this.render();
+    return image;
+  }
+
+  /** A piece of decoration on its own, or a sample of a wall. */
+  decorImage(id: DecorId, size: number): HTMLCanvasElement {
+    const scene = this.studio();
+    const sample = createSample(id);
+    if (!id.startsWith('wall')) sample.rotation.set(0.08, -0.3, 0);
+    scene.add(sample);
+    const camera = new THREE.PerspectiveCamera(20, 1, 0.1, 60);
+    camera.position.z = 17.5;
+    const image = this.still(scene, camera, size, size);
+    disposeTree(sample);
+    if (this.framed) this.render();
+    return image;
   }
 
   /** Lights to draw something on its own. */
@@ -1847,12 +2069,12 @@ export class Stage {
 }
 
 /** Frees everything a branch of the scene holds on the GPU, except a material that is still in use elsewhere. */
-function disposeTree(root: THREE.Object3D, keep?: THREE.Material): void {
+function disposeTree(root: THREE.Object3D, ...keep: THREE.Material[]): void {
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
     o.geometry.dispose();
     for (const material of [o.material].flat() as THREE.Material[]) {
-      if (material === keep) continue;
+      if (keep.includes(material)) continue;
       for (const value of Object.values(material)) if (value instanceof THREE.Texture) value.dispose();
       material.dispose();
     }

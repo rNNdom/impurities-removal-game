@@ -1,5 +1,6 @@
 import { distanceToBrow, isSkin, type Character } from './character';
 import { distance, lerp } from './geometry';
+import { SCULPT } from './pouch';
 import { between, createRng, type Rng } from './rng';
 import type { GoalKind, Item, Kind, Point, Rare, RareId, ToolId } from './types';
 
@@ -106,7 +107,7 @@ export function phaseOf(item: Item): RarePhase | null {
 const SECOND_CHANCE = 0.35;
 const GOLDEN_CHANCE = 1 / 12;
 /** Clients who always bring the same number. */
-const FIXED_AMOUNT: Record<string, number> = { 'don-popi': 3 };
+const FIXED_AMOUNT: Record<string, number> = { 'don-popi': 3, triz: 3 };
 
 /** Visual radius of the smallest and the largest. Any smaller and there would be no telling them apart from the rest. */
 const RADIUS: Partial<Record<Kind, Range>> = { blackhead: [6.5, 9.5], ingrown: [9, 11], pimple: [12, 16], crust: [7, 9.5] };
@@ -196,9 +197,11 @@ function spot(c: Character, rng: Rng, kind: GoalKind, size: number): Point | nul
     }
     case 'crust': {
       // Right beside either corner of the eye, on the skin: anything this big would float over the eyeball
-      const eye = c.eyes[Math.floor(rng() * c.eyes.length)];
+      const index = Math.floor(rng() * c.eyes.length);
+      const eye = c.eyes[index];
+      const ball = c.sculpture ? c.sculpture.eyes[index].r * SCULPT.scale : c.eyelids.ball;
       const a = between(rng, -0.25, 0.25);
-      const d = c.eyelids.ball + size + between(rng, 0, 2);
+      const d = ball + size + between(rng, 0, 2);
       const p = { x: eye.x + (rng() < 0.5 ? 1 : -1) * Math.cos(a) * d, y: eye.y + Math.sin(a) * d };
       // Closer to the eye than anything else gets, which is what the distance is for
       return isSkin({ ...c, eyes: [] }, p, size) ? p : null;

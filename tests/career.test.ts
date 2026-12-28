@@ -12,7 +12,7 @@ import { TOOLS } from '../src/tools';
 const SAVE = 'popina:save';
 const PROFILE = 'popina:profile';
 const NOBODY = new Map<ClientId, string>();
-const others = CLIENTS.filter((c) => !c.comesLast);
+const others = CLIENTS.filter((c) => !c.comesLast && !c.lure);
 
 let data: Map<string, string>;
 beforeEach(() => {

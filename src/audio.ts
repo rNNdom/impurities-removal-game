@@ -5,7 +5,7 @@ import type { Item, Rare, ToolId } from './types';
 
 const ONE_SHOTS = {
   plip: synth.plip, splurt: synth.splurt, pluck: synth.pluck, key: synth.key, tick: synth.tick, bubble: synth.bubble,
-  bar: synth.bar, dollop: synth.dollop, peel: synth.peel, rinse: synth.rinse,
+  bar: synth.bar, dollop: synth.dollop, glob: synth.glob, peel: synth.peel, rinse: synth.rinse,
   coins: synth.coins, counter: synth.counter,
   note: synth.note, step: synth.step, hush: synth.hush, find: synth.find, findGolden: synth.findGolden, jarFull: synth.jarFull,
 };
@@ -14,7 +14,7 @@ const TUNED = new Set<keyof typeof ONE_SHOTS>(['bar', 'note', 'step', 'find', 'f
 /** Several takes of each, so a long session does not sound like one sample on repeat. */
 const TAKES = 5;
 
-const LOOPS = { smear: synth.smearLoop, glide: synth.glideLoop, air: synth.airLoop, purr: synth.purrLoop };
+const LOOPS = { smear: synth.smearLoop, glide: synth.glideLoop, air: synth.airLoop, purr: synth.purrLoop, honey: synth.honeyLoop };
 
 interface Voice {
   loop: keyof typeof LOOPS;
@@ -37,6 +37,10 @@ const MOVED: Partial<Record<ToolId, Voice>> = {
   razor: { loop: 'glide', volume: 0.12, pitch: 1.15 },
   roller: { loop: 'glide', volume: 0.12, pitch: 0.6 },
   strip: { loop: 'glide', volume: 0.16, pitch: 0.8 },
+  scraper: { loop: 'honey', volume: 0.5, pitch: 0.95 },
+  // Opening a fold of skin: the same mass, deeper and further away
+  fingers: { loop: 'honey', volume: 0.2, pitch: 0.72 },
+  clamp: { loop: 'honey', volume: 0.2, pitch: 0.72 },
 };
 
 const PENTATONIC = [0, 2, 4, 7, 9, 12];
@@ -291,6 +295,15 @@ export class Sound {
     switch (item.kind) {
       case 'pimple': return this.knock('splurt', 0.95, extractionPitch(item), 0.6, pops);
       case 'blackhead': return this.knock('plip', 0.85, extractionPitch(item), 0.6, pops);
+      case 'sebum': {
+        this.play('glob', 0.75, 1.25 - clamp((item.r - 15) / 18, 0, 1) * 0.4);
+        return this.knock('splurt', 0.5, 0.8, 0.4, 2);
+      }
+      case 'stone':
+        // Dry and hard, but it leaves a soft hole behind
+        this.play('key', 0.5, 1.15);
+        this.play('glob', 0.35, 1.35, 0.06);
+        return this.knock('plip', 0.8, 0.8, 0.4, 3);
       case 'ingrown': return this.knock('pluck', 0.8, 0.8, 0.4, pops);
       case 'crust':
       case 'grime':
@@ -378,6 +391,18 @@ export class Sound {
   /** A fresh dab of cream touching the skin. */
   dab(): void {
     this.play('dollop', 0.45);
+  }
+
+  /** A fold of skin that had dried shut comes apart. */
+  unsealed(): void {
+    this.play('glob', 0.7, 0.8);
+    this.play('glob', 0.4, 1.2, 0.11);
+  }
+
+  /** The jaws of a clamp on soft flesh. */
+  bite(): void {
+    this.play('key', 0.55, 0.9);
+    this.play('glob', 0.3, 1.1, 0.03);
   }
 
   opened(): void {

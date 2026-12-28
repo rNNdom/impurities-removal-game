@@ -22,6 +22,10 @@ export type Kind =
   | 'grime'
   | 'dust'
   | 'hydration'
+  /** Hides inside a fold of skin that has to be opened. */
+  | 'sebum'
+  /** Sebum so old that it has set hard, like a tonsil stone: it cannot be scraped, only pulled out. */
+  | 'stone'
   /** The eyebrows themselves: can be shaved off, but never count towards the goal. */
   | 'browcore';
 
@@ -70,4 +74,6 @@ export type ToolId =
   | 'vacuum'
   | 'strip'
   | 'roller'
-  | 'cream';
+  | 'cream'
+  | 'clamp'
+  | 'scraper';

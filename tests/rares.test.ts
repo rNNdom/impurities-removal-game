@@ -39,7 +39,7 @@ describe('rolling finds', () => {
       }
     }
     const two = visits.filter((v) => v.length === 2).length / visits.length;
-    if (c === DON_POPI) expect(visits.every((v) => v.length === 3)).toBe(true);
+    if (c === DON_POPI || c.id === 'triz') expect(visits.every((v) => v.length === 3)).toBe(true);
     else {
       expect(visits.every((v) => v.length === 1 || v.length === 2)).toBe(true);
       expect(Math.abs(two - 0.35)).toBeLessThan(0.04);
@@ -74,7 +74,10 @@ describe('rolling finds', () => {
       for (const find of generateRares(c, seed, []))
         if (find.kind === 'crust') {
           // Beside the eye instead: next to the eyeball, never over it
-          for (const eye of c.eyes) expect(Math.hypot(find.x - eye.x, find.y - eye.y)).toBeGreaterThanOrEqual(c.eyelids.ball + find.r);
+          c.eyes.forEach((eye, i) => {
+            const ball = c.sculpture ? c.sculpture.eyes[i].r * 250 : c.eyelids.ball;
+            expect(Math.hypot(find.x - eye.x, find.y - eye.y)).toBeGreaterThanOrEqual(ball + find.r);
+          });
           expect(isSkin({ ...c, eyes: [] }, find, footprint(find))).toBe(true);
         } else if (!['nose', 'ear'].includes(find.kind)) expect(isSkin(c, find, footprint(find)), `${find.rare!.id} ${seed}`).toBe(true);
   });

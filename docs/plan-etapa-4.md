@@ -1,0 +1,35 @@
+# Etapa 4: el local y los clientes de muy lejos
+
+Alcance de esta parte: decoración del local y clientes nuevos. Quedan fuera las otras zonas del cuerpo.
+
+## Decoración
+
+- Cuatro sitios: pared, algo colgado en la pared, rincón y luz. En cada uno va una sola pieza a la vez.
+- Lo comprado se pone solo y queda para siempre: se quita y se vuelve a poner gratis. La pared solo se cambia por otra.
+- Se ve detrás del cliente durante la visita, en la foto de la sección «Local» y, la pared, también en el fondo de la sala.
+- Se guarda en `profile.decor`. Los perfiles anteriores empiezan con el azulejo de siempre.
+- Las reglas están en `src/decor.ts` y los modelos en `src/scene/decor.ts`.
+
+## Clientes de muy lejos
+
+Cada uno llega al **comprar** la pieza que lo atrae (`lure`), aunque luego se quite. Hasta entonces solo se ve una silueta y un rumor.
+
+| Cliente | Qué es | Lo atrae | Precio | Paga | Impurezas |
+| --- | --- | --- | --- | --- | --- |
+| Zib | Alienígena | Letrero de neón | 250 | 260 | ~175 |
+| Señor Seta | Señor muy raro | Helechos | 300 | 280 | ~215 |
+| Conde Vlado | Vampiro | Candelabro | 450 | 360 | ~300 |
+| Brontes | Cíclope | Espejo gigante | 600 | 420 | ~435 |
+| Triz | Mutante | Lámpara de lava | 900 | 800 | ~765 |
+
+No cuentan para que venga Don Popi. Sus caras quedan fijadas por semilla en `tests/fixtures/stage-4.json`, igual que las demás.
+
+## Zib: cara esculpida y bolsa
+
+- Su cara no es un relieve: es una escultura (`src/scene/sculpt/zib.glsl`, diseño de Gemini 4 Neon) que se convierte en malla en el dispositivo, sin archivos de modelo. Al modelarla se mide su profundidad vista de frente (`src/depth.ts`), y en ella se apoyan herramientas e impurezas.
+- La bolsa de la mejilla se abre con los **dedos** (se cierra al soltar) o con una **tenaza** por labio (se queda abierta hasta quitarla con los dedos). Dentro hay 11 bultos de sebo blando, que se sacan con la **espátula**, y 5 piedras endurecidas, como tonsilolitos, que solo salen tirando con las **pinzas**. Estirar demasiado cuenta como daño.
+- Tenazas y espátula son el «Kit de pliegues» (140), imprescindible para atenderlo.
+- Reglas en `src/pouch.ts`; la misma deformación corre en la tarjeta gráfica (`src/scene/sculpt/fold.ts`): si cambia una, cambia la otra.
+- La bolsa siempre empieza cerrada al sentarse; lo ya limpio sí se guarda.
+
+Los rasgos propios de los demás (antenas, cuernos, sombrero, colmillos, capa) están en `src/scene/oddities.ts`.

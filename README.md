@@ -23,7 +23,8 @@ Importa el repositorio en Vercel. Detecta Vite solo: build `npm run build`, sali
 2. **Visita.** Cada una genera una cara nueva. La bandeja muestra solo tus herramientas y la lista, solo lo que trae ese cliente. Puedes volver a la sala y continuar después; atender a otra persona pide confirmar que se pierde el avance.
 3. **Cobro.** 100% del pago con 3 estrellas, 80% con 2 y 50% con 1, más un 20% de propina si la piel no se irritó ni una vez, y extras por los hallazgos y por la mejor racha. Cada visita se cobra una sola vez, en el momento en que la cara queda limpia, aunque se cierre la página.
 4. **Tienda.** Herramientas para casos nuevos y mejoras que cambian cómo se juegan las que ya tienes.
-5. **Colección.** Todo lo que sacas cae al frasco; los llenos quedan en la repisa y los hallazgos, en el álbum. Se guarda junto con el cobro.
+5. **Local.** Decoras pared, letrero, rincón y luz. Algunas piezas atraen a clientes de muy lejos: un alienígena, un vampiro, un cíclope… Detalles en el [plan de la etapa 4](docs/plan-etapa-4.md).
+6. **Colección.** Todo lo que sacas cae al frasco; los llenos quedan en la repisa y los hallazgos, en el álbum. Se guarda junto con el cobro.
 
 | Cliente | Trae | Paga | Hace falta comprar |
 | --- | --- | --- | --- |
@@ -83,6 +84,10 @@ Pasarse de fuerza o afeitar a contrapelo irrita la piel y baja la calificación.
 | --- | --- |
 | `src/clients.ts` | Clientes: textos, pago y qué personaje los representa |
 | `src/economy.ts` | Tienda, pagos, propinas y qué hace falta para atender a cada uno |
+| `src/decor.ts`, `src/scene/decor.ts` | Decoración del local: reglas y modelos |
+| `src/pouch.ts`, `src/scene/pouch-view.ts` | La bolsa de Zib: reglas y lo que se ve |
+| `src/scene/sculpt/`, `src/depth.ts` | Caras esculpidas: modelado al cargar, pliegue y profundidad |
+| `src/scene/oddities.ts` | Antenas, cuernos, sombrero, colmillos y capa de los clientes raros |
 | `src/profile.ts` | Monedas, herramientas, mejoras y visitas, con su guardado |
 | `src/career.ts` | Une perfil y visita: retomar, migrar, cobrar una sola vez y armar la sala |
 | `src/character.ts` | Presets de personaje: colores, relieve, zonas y cantidades |

@@ -25,13 +25,23 @@ function placeholder(id: string): SVGSVGElement {
     '<path d="M47 73q3 2.5 6 0M41 81q9 7 18 0" fill="none" stroke="#16443a" stroke-width="2.5" stroke-linecap="round"/>');
 }
 
+/** Somebody who has not come yet. */
+const shadow = () => svg('0 0 100 120', 'hub-face',
+  '<rect width="100" height="120" fill="#86aa9d"/><path d="M4 120q4-24 34-27h24q30 3 34 27zM50 24c18 0 27 14 27 36S66 98 50 98 23 82 23 60s9-36 27-36z" fill="#16443a"/>' +
+  '<path d="M41 52q1-10 10-10 9 0 9 8 0 5-5 8-4.500 3-4.500 8M50.500 75v1" fill="none" stroke="#bcd8cd" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>');
+
 /** Decorative: the name is always written next to it. */
-export function createPortrait(id: string): { element: HTMLElement; set: (url?: string) => void } {
+export function createPortrait(id: string): { element: HTMLElement; set: (url?: string, unknown?: boolean) => void } {
   const element = h('span', { class: 'hub-portrait' }, placeholder(id));
-  let current: string | undefined;
+  let current: string | undefined | null;
   return {
     element,
-    set(url) {
+    set(url, unknown = false) {
+      if (unknown) {
+        if (current !== null) element.replaceChildren(shadow());
+        current = null;
+        return;
+      }
       if (url === current) return;
       current = url;
       if (!url) return element.replaceChildren(placeholder(id));

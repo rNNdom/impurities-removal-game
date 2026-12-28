@@ -6,7 +6,7 @@ export interface Tool {
   id: ToolId;
   name: string;
   hint: string;
-  mode: 'grip' | 'paint' | 'strip';
+  mode: 'grip' | 'paint' | 'strip' | 'clamp';
   /** Area of effect in plane units. */
   radius: number;
   kinds: Kind[];
@@ -25,7 +25,7 @@ export const TOOLS: Tool[] = [
     hint: 'Acércalo a cada pelo de nariz y oreja.' },
   { id: 'needle', name: 'Aguja', mode: 'grip', radius: 6.5, kinds: ['pimple', 'ingrown'],
     hint: 'Arrastra suave a la derecha: abre espinillas y libera pelos encarnados.' },
-  { id: 'tweezers', name: 'Pinzas', mode: 'grip', radius: 6.5, kinds: ['ingrown', 'brow', 'nose', 'ear'],
+  { id: 'tweezers', name: 'Pinzas', mode: 'grip', radius: 6.5, kinds: ['ingrown', 'brow', 'nose', 'ear', 'stone'],
     hint: 'Agarra y tira con tensión pareja. Si tiras muy fuerte, el pelo se corta.' },
   { id: 'fingers', name: 'Dedos', mode: 'grip', radius: 6.5, kinds: ['blackhead', 'pimple'],
     hint: 'Arrastra a la derecha para apretar. Los puntos negros que se tocan salen juntos.' },
@@ -39,6 +39,10 @@ export const TOOLS: Tool[] = [
     hint: 'Calma la piel irritada.' },
   { id: 'cream', name: 'Crema', mode: 'paint', radius: 48, kinds: ['hydration'],
     hint: 'Pon un poco y extiéndela sobre piel limpia. Suelta para tomar más.' },
+  { id: 'clamp', name: 'Tenaza', mode: 'clamp', radius: 20, kinds: [],
+    hint: 'Muerde el borde de un pliegue y arrástralo: se queda abierto. Tócala con los dedos para quitarla.' },
+  { id: 'scraper', name: 'Espátula', mode: 'paint', radius: 15, kinds: ['sebum'],
+    hint: 'Frota el sebo de los pliegues hasta despegarlo.' },
 ];
 
 /** What an upgrade changes in how its tool is presented. */
@@ -82,6 +86,7 @@ export const TECHNIQUES: Partial<Record<ToolId, Partial<Record<Kind, Technique>>
     brow: technique(0.55, 0.5, 0.28, 'clean', 'snap'),
     nose: technique(0.55, 0.46, 0.35, 'clean', 'snap'),
     ear: technique(0.55, 0.5, 0.3, 'clean', 'snap'),
+    stone: technique(0.6, 0.34, 1.3),
   },
   fingers: { blackhead: technique(0.58, 0.24, 1.5), pimple: technique(0.6, 0.26, 1.6) },
   extractor: { blackhead: technique(0.52, 0.36, 2.1) },
@@ -107,4 +112,6 @@ export const GOALS: Goal[] = [
   { kind: 'pimple', name: 'Espinillas' },
   { kind: 'blackhead', name: 'Puntos negros' },
   { kind: 'hydration', name: 'Zonas secas' },
+  { kind: 'sebum', name: 'Sebo escondido' },
+  { kind: 'stone', name: 'Piedras de sebo' },
 ];

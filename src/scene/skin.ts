@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { Character, Tint } from '../character';
+import { FOLD_GLSL } from './sculpt/fold';
+import grain from './sculpt/tools.glsl?raw';
 import { ORIGIN, UNIT } from '../head';
 import { createNoiseTexture, LAYER_AREA, type SkinLayers } from './layers';
 
@@ -13,6 +15,12 @@ export interface SkinUniforms {
   /** Where a smile lifts the skin: corner of the mouth (xy) and cheek (zw), in world units. */
   uSmileAt: { value: THREE.Vector4 };
   uNoise: { value: THREE.Texture };
+  /** Colour of the light that goes through the skin. */
+  uGlow: { value: THREE.Color };
+  /** Only for sculpted faces: see sculpt/fold.ts. */
+  uFold: { value: THREE.Vector4 };
+  uSway: { value: THREE.Vector3 };
+  uClean: { value: number };
 }
 
 const VERTEX_HEAD = /* glsl */ `
@@ -72,6 +80,7 @@ varying float vTilt;
 uniform sampler2D uLayerA;
 uniform sampler2D uLayerB;
 uniform sampler2D uNoise;
+uniform vec3 uGlow;
 vec2 layerUv(vec2 p) {
   return (p - vec2(${LAYER_AREA.x}., ${LAYER_AREA.y}.)) / vec2(${LAYER_AREA.w}., ${LAYER_AREA.h}.);
 }
@@ -141,9 +150,9 @@ const FRAGMENT_NORMAL = /* glsl */ `
 const FRAGMENT_EMISSIVE = /* glsl */ `
 #include <emissivemap_fragment>
 {
-  // Cheap subsurface scattering: red light bleeding through where the skin turns away.
+  // Cheap subsurface scattering: light, red unless they are not human, bleeding through where the skin turns away.
   float facing = saturate(dot(normal, normalize(vViewPosition)));
-  totalEmissiveRadiance += diffuseColor.rgb * vec3(0.5, 0.13, 0.07) * (0.12 + 0.5 * pow(1.0 - facing, 2.0)) * bare;
+  totalEmissiveRadiance += diffuseColor.rgb * uGlow * (0.12 + 0.5 * pow(1.0 - facing, 2.0)) * bare;
 }
 `;
 
@@ -152,9 +161,59 @@ export interface Skin {
   uniforms: SkinUniforms;
 }
 
-/** One material for every character: dressSkin() gives it a face. */
-export function createSkinMaterial(layers: SkinLayers): Skin {
-  const uniforms = {
+/**
+ * For sculpted faces: colour and shade come with the mesh, one fold moves, and its inside is dirty until it is emptied.
+ * Everything that settles on the skin works as on the rest.
+ */
+function sculpted(shader: { vertexShader: string; fragmentShader: string }): void {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', `#include <common>\nattribute vec3 aExtra;\nvarying vec3 vExtra;\nvarying vec3 vRest;\n${FOLD_GLSL}`)
+    .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+vec3 folded = position;
+vExtra = aExtra;
+vRest = toSculpt(position);
+foldSkin(folded, objectNormal);`)
+    .replace('vec3 d = position - uDents', 'vec3 d = folded - uDents')
+    .replace('#include <begin_vertex>', 'vec3 transformed = folded;')
+    .replaceAll('abs(position.x)', 'abs(position.x + .55)').replaceAll('sign(position.x)', 'sign(position.x + .55)');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>\nvarying vec3 vExtra;\nvarying vec3 vRest;\nuniform float uClean;\n${grain.replace(/#define PI.*/, '')}`)
+    .replace('#include <map_fragment>', `diffuseColor.rgb = vColor.rgb;
+float inside = smoothstep(.6, .9, vExtra.z);
+{
+  float dirty = inside * (1. - uClean);
+  vec3 c = diffuseColor.rgb;
+  c = mix(c, vec3(.42, .17, .15) * (.8 + .4 * vn(vRest * 9.)), inside * uClean);
+  // A greasy film, too even to be taken for something to scrape off
+  c = mix(c, vec3(.34, .17, .05), smoothstep(.35, .75, fbm(vRest * 6.)) * .45 * dirty);
+  diffuseColor.rgb = max(vec3(0.), mix(vec3(dot(c, vec3(.3, .6, .1))), c, 1.28));
+}`)
+    .replace('#include <color_fragment>', '')
+    .replace('roughnessFactor = 0.56 + 0.1 * clump.g;', 'roughnessFactor = mix(.46 + .1 * clump.g, .24, inside);')
+    // Smooth and wet inside, without the grain of the skin
+    .replace('vec2(dFdx(coat.height), dFdy(coat.height))', 'vec2(dFdx(coat.height), dFdy(coat.height)) * (1. - .85 * inside)')
+    .replace('#include <aomap_fragment>', `float shade = max(vExtra.x, .22);
+reflectedLight.indirectDiffuse *= pow(vec3(shade), vec3(.75, 1.15, 1.25));
+reflectedLight.indirectSpecular *= shade;
+reflectedLight.directDiffuse *= mix(.45, 1., shade);
+reflectedLight.directSpecular *= smoothstep(.05, .5, shade);`);
+}
+
+/** The shadow of a sculpted face has to fold too. */
+export function createFoldingShadow(uniforms: SkinUniforms): THREE.MeshDepthMaterial {
+  const material = new THREE.MeshDepthMaterial();
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { uFold: uniforms.uFold, uSway: uniforms.uSway });
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${FOLD_GLSL}`)
+      .replace('#include <begin_vertex>', 'vec3 transformed = position; vec3 ignored = normal; foldSkin(transformed, ignored);');
+  };
+  return material;
+}
+
+/** One material for every character: dressSkin() gives it a face. Sculpted ones have another, that shares its uniforms. */
+export function createSkinMaterial(layers: SkinLayers, shared?: SkinUniforms): Skin {
+  const uniforms = shared ?? {
     uDents: { value: Array.from({ length: TOOL_DENTS }, () => new THREE.Vector4(0, 0, 0, 1)) },
     uDentHeight: { value: new Array<number>(TOOL_DENTS).fill(0) },
     uSmile: { value: 0 },
@@ -162,8 +221,13 @@ export function createSkinMaterial(layers: SkinLayers): Skin {
     uLayerA: { value: layers.textures[0] },
     uLayerB: { value: layers.textures[1] },
     uNoise: { value: createNoiseTexture() },
+    uGlow: { value: new THREE.Color() },
+    uFold: { value: new THREE.Vector4() },
+    uSway: { value: new THREE.Vector3() },
+    uClean: { value: 0 },
   };
-  const material = new THREE.MeshStandardMaterial({ roughness: 0.55 });
+  const material = new THREE.MeshStandardMaterial({ roughness: 0.55, vertexColors: !!shared });
+  if (shared) material.customProgramCacheKey = () => 'sculpted';
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
@@ -176,6 +240,7 @@ export function createSkinMaterial(layers: SkinLayers): Skin {
       .replace('#include <roughnessmap_fragment>', FRAGMENT_ROUGHNESS)
       .replace('#include <normal_fragment_maps>', FRAGMENT_NORMAL)
       .replace('#include <emissivemap_fragment>', FRAGMENT_EMISSIVE);
+    if (shared) sculpted(shader);
   };
   return { material, uniforms };
 }
@@ -183,7 +248,9 @@ export function createSkinMaterial(layers: SkinLayers): Skin {
 /** Paints a character on the skin. Returns the texture it replaces, for the caller to dispose of. */
 export function dressSkin({ material, uniforms }: Skin, c: Character): THREE.Texture | null {
   const before = material.map;
-  material.map = paintSkin(c);
+  if (!c.sculpture) material.map = paintSkin(c); // the others bring their colours
+  uniforms.uGlow.value.setRGB(0.5, 0.13, 0.07);
+  if (c.palette.blood) uniforms.uGlow.value.set(c.palette.blood).multiplyScalar(0.7);
   const { cheeks } = c.relief.bumps;
   uniforms.uSmileAt.value.set(
     (c.mouth.rx - 12) * UNIT, (ORIGIN.y - c.mouth.y) * UNIT, (cheeks.x - 15) * UNIT, (ORIGIN.y - cheeks.y - 15) * UNIT);

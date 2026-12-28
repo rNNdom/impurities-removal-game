@@ -1,5 +1,7 @@
 import type { Bump, Character, Crease } from './character';
+import { depthAt, depthOf } from './depth';
 import { clamp, distance, lerp } from './geometry';
+import { SCULPT } from './pouch';
 import type { Item, Point } from './types';
 
 /**
@@ -97,6 +99,8 @@ function creaseDepth(crease: Crease, p: Point): number {
 }
 
 export function headZ(c: Character, x: number, y: number): number {
+  const map = c.sculpture && depthOf(c.id);
+  if (map) return depthAt(map, x, y);
   const w = halfWidth(c, y);
   const dx = Math.abs(x - ORIGIN.x);
   if (w <= 0 || dx >= w) return 0;
@@ -125,6 +129,7 @@ export function headZ(c: Character, x: number, y: number): number {
 export function surfaceZ(c: Character, x: number, y: number): number {
   const { upper, sink } = c.eyelids;
   let z = headZ(c, x, y);
+  if (c.sculpture) return z; // its eyes are in there already
   for (const eye of c.eyes) {
     const d2 = (x - eye.x) ** 2 + (y - eye.y) ** 2;
     if (d2 < upper ** 2) z = Math.max(z, headZ(c, eye.x, eye.y) - sink + Math.sqrt(upper ** 2 - d2));
@@ -135,6 +140,14 @@ export function surfaceZ(c: Character, x: number, y: number): number {
 /** Vertical gap between the lids at a given x, or null beside the eye. */
 export function eyeOpening(c: Character, index: number, x: number): { top: number; bottom: number } | null {
   const eye = c.eyes[index];
+  if (c.sculpture) {
+    const { slit, eyes } = c.sculpture;
+    const r = eyes[index].r * SCULPT.scale;
+    const s = (x - eye.x) / r;
+    if (Math.abs(s) >= 1) return null;
+    const open = r * Math.sqrt(1 - s * s);
+    return { top: eye.y - open * slit.up, bottom: eye.y + open * slit.down };
+  }
   const { upper, lower, openUpper, openLower } = c.eyelids;
   const t = (x - eye.x) / upper;
   if (Math.abs(t) >= 1) return null;
@@ -195,6 +208,11 @@ export function pickFace(c: Character, origin: Vec3, direction: Vec3): Point | n
   });
   const inside = (t: number) => {
     const p = at(t);
+    const map = c.sculpture && depthOf(c.id);
+    if (map) {
+      const z = depthAt(map, p.x, p.y);
+      return z > 0 && p.z <= z;
+    }
     return Math.abs(p.x - ORIGIN.x) < halfWidth(c, p.y) && p.y > c.relief.top && p.y < c.relief.bottom && p.z <= surfaceZ(c, p.x, p.y);
   };
   // Seen from the side, the cheek is right behind the ear

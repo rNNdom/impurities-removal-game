@@ -1,4 +1,4 @@
-import type { HubView } from '../contracts';
+import type { ClientCard, HubView } from '../contracts';
 
 /** Thin non-breaking spaces group thousands: dots and commas mean different things across Spanish-speaking countries. */
 export function formatCoins(coins: number): string {
@@ -17,6 +17,23 @@ export interface Changes {
   bought: string[];
   /** What to announce, or null when nothing was bought. */
   message: string | null;
+  /** Clients who have come because of it. */
+  arrived?: ClientCard[];
+}
+
+/** What a new piece of decoration achieved. Moving around what is owned already is not announced. */
+export function decorChanges(before: HubView, after: HubView): Changes {
+  const owned = ({ decor }: HubView) => decor.filter((d) => d.state === 'placed' || d.state === 'stored');
+  const had = new Set(owned(before).map((d) => d.id));
+  const pieces = owned(after).filter((d) => !had.has(d.id));
+  if (!pieces.length) return { bought: [], message: null };
+  const away = new Set(before.clients.filter((c) => c.away).map((c) => c.id));
+  const arrived = after.clients.filter((c) => away.has(c.id) && !c.away);
+  return {
+    bought: pieces.map((d) => d.id),
+    message: `¡${joinNames(pieces.map((d) => d.name))} en tu local!`,
+    arrived,
+  };
 }
 
 /** Works out what a purchase achieved by comparing what the lobby showed before and after. */

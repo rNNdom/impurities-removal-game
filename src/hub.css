@@ -206,7 +206,7 @@
 .hub-note { font-weight: 500; }
 .hub-aisle { margin-top: 14px; }
 .hub-aisle h3 { font-size: 1.25rem; line-height: 1.2; }
-.hub-shelf { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 14px; }
+.hub-shelf { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); row-gap: 14px; }
 .hub-aisle-upgrade .hub-shelf { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .hub-product { position: relative; display: flex; flex-direction: column; min-width: 0; }
 .hub-picture {
@@ -302,6 +302,30 @@
 /* Kept in the page while empty so that screen readers announce what comes in */
 .hub-notice:empty { padding: 0; }
 
+/* Somebody new, drawn by the decoration */
+.arrival {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  width: min(520px, calc(100% - 24px));
+  padding: 16px 20px 16px 16px;
+  border-radius: 18px;
+  background: var(--paper);
+  box-shadow: 0 0 0 4px var(--coral), 0 14px 40px #0e332b80;
+}
+.arrival .hub-portrait { flex: 0 0 128px; border-color: var(--coral); border-width: 5px; }
+.arrival-text { flex: 1; min-width: 0; }
+.arrival-text > p:first-child { font-weight: 600; }
+.arrival h3 { font: 400 1.8rem/1.1 'Bagel Fat One', 'Rubik Variable', sans-serif; color: var(--coral-deep); }
+.arrival-needs { margin-top: 6px; font-size: 0.9rem; line-height: 1.3; }
+.arrival-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.arrival-actions button { flex: 1 1 130px; width: auto; min-height: 44px; font-size: 1rem; }
+
 /* Collection: the jar on its shelf, the album and the full jars ------------ */
 .hub-collection { --shelf: linear-gradient(#fff, var(--steel) 30%, var(--steel) 60%, var(--steel-dark)); padding: 20px 28px max(28px, env(safe-area-inset-bottom)); }
 .hub-collection:focus-visible { outline: 3px solid var(--ink); outline-offset: -4px; }
@@ -362,6 +386,55 @@
 .jar-tag { margin-top: 6px; font-size: 0.875rem; line-height: 27px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .jar-shelf-note { padding: 14px 18px; margin-top: 6px; background: var(--paper); border-top: 6px solid var(--steel); }
 .jar-shelf-note:empty { display: none; }
+
+/* Where the clients come from --------------------------------------------- */
+.hub-groups { flex: none; align-self: center; display: flex; gap: 4px; margin: -6px 0 14px; padding: 4px; border-radius: 14px; background: var(--paper); }
+.hub-groups button { padding: 6px 16px; min-height: 40px; border-radius: 10px; background: transparent; }
+.hub-groups button:hover { background: #e3efe9; }
+.hub-groups button[aria-pressed='true'] { background: #cbe1d7; }
+.hub-rumour { margin-top: 16px; font-size: 1.15rem; }
+
+/* The walls of the place, also behind the lobby */
+.hub[data-wall='wall-coral'] { --tile: #efc0b2; --grout: #f9e6de; }
+.hub[data-wall='wall-wood'] {
+  --tile: #dcb98e;
+  background: repeating-linear-gradient(90deg, #a97c50 0 3px, #dcb98e 3px 84px, #a97c50 84px 87px, #e4c49c 87px 168px);
+}
+.hub[data-wall='wall-stars'] {
+  --tile: #93a3dd;
+  background:
+    radial-gradient(circle, #c9ad68 0 2px, transparent 3px) 0 0 / 210px 170px,
+    radial-gradient(circle, #6473b5 0 1.5px, transparent 2.5px) 34px 52px / 90px 110px,
+    #26315f;
+}
+/* Whatever is written straight on a dark wall */
+.hub[data-wall='wall-stars'] :is(.hub-view h2, .hub-aisle h3, .hub-note, .hub-seat-name, .hub-seat-status, .coll-intro, .coll-album > h3, .coll-shelf > h3, .hub-collection h3) { color: #fff; }
+.hub[data-wall='wall-stars'] :is(.hub-collection .jar-card h3) { color: var(--ink); }
+.hub[data-wall='wall-stars'] .hub-seat .stars { color: #ffd56e; }
+
+/* The place: how it looks and what can be put in it ------------------------ */
+/* The picture stays in view while choosing, to see each change as it happens */
+.place-main { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 28px; align-items: start; max-width: 1224px; margin: 14px auto 0; }
+.place-view {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  aspect-ratio: 1.3;
+  max-height: calc(100vh - 170px);
+  overflow: hidden;
+  border-radius: 14px;
+  border: 6px solid var(--paper);
+  background: #a4c9bc;
+}
+.place-view canvas { display: block; width: 100%; height: 100%; object-fit: cover; }
+.place-shelves .hub-aisle:first-child { margin-top: 0; }
+.hub-aisle-place .hub-shelf { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.hub-place .hub-picture { height: 130px; }
+.hub-place .hub-picture canvas { height: 124px; margin-bottom: -3px; }
+.hub-place .hub-foot { display: flex; align-items: center; gap: 12px; }
+.hub-place .hub-owned { min-height: 44px; }
+.place-swap { min-height: 44px; padding: 6px 16px; background: #cbe1d7; }
+.place-swap:hover { background: #b5d3c6; }
 
 /* Pieces shown during a visit --------------------------------------------- */
 /* A corner for the three of them, the jar first: the parent must be positioned. High up, it only reaches the towel */
@@ -512,6 +585,18 @@
     border-radius: 0 0 18px 18px;
   }
 
+  .hub-nav button { padding-inline: 6px; }
+  .hub-aisle-place .hub-shelf { grid-template-columns: minmax(0, 1fr); }
+  .hub-place { scroll-padding-top: 250px; }
+  .place-main { grid-template-columns: minmax(0, 1fr); gap: 16px; margin-inline: -14px; }
+  .place-shelves { padding-inline: 14px; }
+  .arrival { gap: 14px; padding: 12px 14px 12px 12px; }
+  .arrival .hub-portrait { flex-basis: 92px; }
+  .hub-place .hub-picture { flex-basis: 104px; height: auto; }
+  .hub-place .hub-picture canvas { height: 100px; }
+  .place-view { top: -18px; border-width: 0 0 4px; border-radius: 0; aspect-ratio: 1.7; }
+  .hub-groups { margin: 0 0 8px; }
+
   .hub-shop { padding: 18px 14px max(24px, env(safe-area-inset-bottom)); }
   .hub-shelf, .hub-aisle-upgrade .hub-shelf { grid-template-columns: minmax(0, 1fr); row-gap: 0; margin-top: 6px; }
   .hub-product { flex-direction: row; padding-bottom: 8px; background: var(--shelf) bottom / 100% 8px no-repeat var(--paper); }
@@ -539,7 +624,14 @@
   .pay-badge { font-size: 1rem; padding-block: 5px; }
   .hub-header .pay-badge { margin-left: -8px; }
 
-  .hub-room { display: grid; grid-template-columns: 250px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); overflow: hidden; }
+  .hub-room { display: grid; grid-template-columns: 250px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
+  .hub-groups { grid-area: 1 / 1; margin: 8px 0 0 max(12px, env(safe-area-inset-left)); padding: 2px; }
+  .hub-groups button { padding-inline: 10px; }
+  .hub-room .hub-line { grid-area: 2 / 1; }
+  .hub-room .hub-floor { grid-area: 1 / 2 / 3; }
+  .place-view { max-height: calc(100vh - 80px); }
+  .hub-place .hub-picture { height: 110px; }
+  .hub-place .hub-picture canvas { height: 104px; }
   .hub-room h2 { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
   .hub-room::before, .hub-room::after { content: none; }
   .hub-line { flex-direction: column; justify-content: flex-start; gap: 0; padding: 8px 0 8px max(12px, env(safe-area-inset-left)); overflow: hidden auto; }
@@ -584,6 +676,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .pay-badge.is-changed .pay-coin { animation: pay-flip 0.6s ease-out; }
+  .arrival { animation: arrive 0.5s cubic-bezier(0.2, 1.3, 0.4, 1); }
   .hub-notice:not(:empty) { animation: hub-rise 0.25s ease-out; }
   .hub-product.is-new .hub-picture > * { animation: hub-hop 0.55s cubic-bezier(0.3, 0, 0.3, 1); }
   .hub-product.is-new .hub-owned .hub-glyph { animation: hub-stamp 0.4s 0.25s cubic-bezier(0.2, 1.4, 0.4, 1) backwards; }
@@ -593,6 +686,7 @@
   .combo[data-state='out'] .combo-pill { animation: combo-out 0.9s ease-in; }
   .find-sign { animation: hub-rise 0.25s ease-out; }
 }
+@keyframes arrive { from { opacity: 0; transform: translateY(60px) scale(0.92); } }
 @keyframes pay-flip { 40% { transform: rotateY(180deg) scale(1.25); } to { transform: rotateY(360deg); } }
 @keyframes hub-rise { from { opacity: 0; transform: translateY(10px); } }
 @keyframes hub-hop {

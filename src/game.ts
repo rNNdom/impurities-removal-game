@@ -3,6 +3,7 @@ import { comboState, cut, extend } from './combo';
 import type { ComboState, Stars, UpgradeId } from './contracts';
 import { generateItems } from './generate';
 import { clamp, distance, distanceToSegment, lerp } from './geometry';
+import { isExposed, isTucked, planeToPouch, Pouch } from './pouch';
 import { phaseEnd, phaseOf, rareById, type RarePhase, type RareTechnique } from './rares';
 import { isUnderStrip, stripPosition } from './strip';
 import { TECHNIQUES, type Technique, type Tool } from './tools';
@@ -57,7 +58,7 @@ export interface Snapshot {
   combo?: { count: number; best: number };
 }
 
-export type Problem = 'dry' | 'clogged' | 'grain' | 'fast' | 'rough' | 'dirty' | 'empty';
+export type Problem = 'dry' | 'clogged' | 'grain' | 'fast' | 'rough' | 'dirty' | 'empty' | 'shut';
 
 export interface PaintResult {
   touched: Item[];
@@ -114,6 +115,10 @@ export function diagnose(i: Item, owned?: readonly ToolId[]): Diagnosis {
       };
     case 'hydration':
       return { title: 'Piel seca', advice: 'Extiende crema', tool: 'cream' };
+    case 'sebum':
+      return { title: 'Sebo escondido', advice: 'Abre el pliegue, sujétalo con una tenaza y ráspalo con la espátula', tool: 'scraper' };
+    case 'stone':
+      return { title: 'Piedra de sebo', advice: 'Está dura como un tonsilolito: sujeta el pliegue y tira de ella con las pinzas', tool: 'tweezers' };
   }
 }
 
@@ -126,6 +131,8 @@ export class Game {
   /** How full of residue each washable tool is, 0-1. */
   readonly clog = { razor: 0, gauze: 0 };
   combo: ComboState = comboState();
+  /** Only for those who have one. It is shut every time they sit down. */
+  readonly pouch: Pouch | null;
   private creamLeft = 0;
   /** Taken by the strip that is coming off. */
   private onStrip = 0;
@@ -146,6 +153,7 @@ export class Game {
     /** Whether the face hides special finds. A restored visit keeps whatever it had. */
     finds = true,
   ) {
+    this.pouch = character.sculpture ? new Pouch() : null;
     this.items = generateItems(character, seed, snapshot ? !!snapshot.finds : finds);
     const ordinary = this.items.filter((i) => !i.rare);
     if (!snapshot || snapshot.hp.length !== ordinary.length) return;
@@ -292,6 +300,7 @@ export class Game {
       case 'gauze': return this.wipe(a, b, travel, dt, radius);
       case 'cream': return this.moisturise(a, b, travel, radius);
       case 'roller': return this.cool(a, b, travel, radius);
+      case 'scraper': return this.scrape(a, b, travel, radius);
       case 'brush': {
         const touched = this.within(['dust'], a, b, radius);
         for (const i of touched) this.wear(i, travel / 130, 'brush');
@@ -376,6 +385,22 @@ export class Game {
     const touched = spots.filter((i) => this.isClear(i));
     for (const i of touched) this.wear(i, travel / 75, 'cream');
     return { touched, problem: spots.length && !touched.length ? 'dirty' : undefined };
+  }
+
+  /** What is tucked away has to be uncovered first. */
+  canReach(item: Item): boolean {
+    if (!isTucked(item)) return true;
+    const { x, y } = planeToPouch(item);
+    return !!this.pouch && isExposed(x, y, this.pouch.state);
+  }
+
+  private scrape(a: Point, b: Point, travel: number, radius: number): PaintResult {
+    const lumps = this.within(['sebum'], a, b, radius);
+    const touched = lumps.filter((i) => this.canReach(i));
+    if (!touched.length) return { touched, problem: lumps.length ? 'shut' : undefined };
+    // Sticky: the bigger the lump, the more strokes
+    for (const i of touched) this.wear(i, travel / (110 + i.r * 7), 'scraper');
+    return { touched };
   }
 
   private cool(a: Point, b: Point, travel: number, radius: number): PaintResult {
@@ -609,6 +634,7 @@ export const isHair = (kind: Kind) => HAIRS.has(kind);
 export function hitDistance(item: Item, a: Point, b: Point): number {
   const root = distanceToSegment(item, a, b);
   if (item.rare && !isHair(item.kind)) return Math.max(0, root - item.r);
+  if (isTucked(item)) return Math.max(0, root - item.r * 0.8);
   return isHair(item.kind) ? Math.min(root, distanceToSegment(anchor(item), a, b)) : root;
 }
 

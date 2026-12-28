@@ -10,14 +10,14 @@ import type { GoalKind, Kind, Point } from '../src/types';
 const onEyeball = (c: Character, p: Point) =>
   c.eyes.some((e, i) => {
     const gap = eyeOpening(c, i, p.x);
-    return !!gap && Math.abs(p.x - e.x) < 40 && p.y > gap.top + 2 && p.y < gap.bottom - 2;
+    return !!gap && Math.abs(p.x - e.x) < 40 * Math.min(1, c.eyeReach ?? 1) && p.y > gap.top + 2 && p.y < gap.bottom - 2;
   });
 
 const seeds = Array.from({ length: 60 }, (_, i) => i * 7919 + 1);
 const onSkin: Kind[] = ['blackhead', 'pimple', 'ingrown', 'beard', 'mustache', 'brow', 'dust', 'hydration'];
 const everyone = CHARACTERS.flatMap((c) => [0, 15, 30, 45].map((from) => ({ id: c.id, c, from, some: seeds.slice(from, from + 15) })));
 
-/** Kinds each client may bring and the total they are paid for, from docs/plan-etapa-1.md. */
+/** Kinds each client may bring and the total they are paid for, from docs/plan-etapa-1.md and docs/plan-etapa-4.md. */
 const PLAN: Record<string, { kinds: GoalKind[]; total: number }> = {
   nico: { kinds: ['blackhead', 'pimple', 'dust'], total: 150 },
   marta: { kinds: ['dust', 'crust', 'grime', 'blackhead', 'brow'], total: 180 },
@@ -27,10 +27,18 @@ const PLAN: Record<string, { kinds: GoalKind[]; total: number }> = {
     kinds: ['blackhead', 'pimple', 'ingrown', 'beard', 'mustache', 'brow', 'nose', 'ear', 'crust', 'grime', 'dust', 'hydration'],
     total: 1000,
   },
+  zib: { kinds: ['blackhead', 'pimple', 'crust', 'dust', 'sebum', 'stone'], total: 175 },
+  seta: { kinds: ['blackhead', 'pimple', 'ingrown', 'brow', 'dust', 'hydration'], total: 215 },
+  vlado: { kinds: ['blackhead', 'brow', 'nose', 'ear', 'crust', 'grime', 'hydration'], total: 300 },
+  brontes: { kinds: ['blackhead', 'pimple', 'ingrown', 'beard', 'mustache', 'brow', 'crust', 'grime'], total: 435 },
+  triz: {
+    kinds: ['blackhead', 'pimple', 'ingrown', 'beard', 'mustache', 'brow', 'nose', 'ear', 'crust', 'grime', 'dust', 'hydration'],
+    total: 765,
+  },
 };
 
 describe('characters', () => {
-  it('are the five of the plan, found by id', () => {
+  it('are the ten of the plans, found by id', () => {
     expect(CHARACTERS.map((c) => c.id).sort()).toEqual(Object.keys(PLAN).sort());
     for (const c of CHARACTERS) expect(characterById(c.id)).toBe(c);
     expect(characterById('nobody')).toBeUndefined();
@@ -39,7 +47,7 @@ describe('characters', () => {
   it.each(CHARACTERS)('$id has features where the generator expects them', (c) => {
     // Below this height the generator stops checking distances to the eyebrows
     expect(Math.max(...c.brows.flat().map((p) => p.y)) + 24).toBeLessThan(470);
-    for (const p of c.brows.flat()) expect(p.y).toBeGreaterThan(c.towelLine(p.x) + 20);
+    if (c.browHair.count) for (const p of c.brows.flat()) expect(p.y).toBeGreaterThan(c.towelLine(p.x) + 20);
     for (const p of c.face) {
       expect(p.y).toBeGreaterThanOrEqual(c.relief.top - 1);
       expect(p.y).toBeLessThanOrEqual(c.relief.bottom + 1);

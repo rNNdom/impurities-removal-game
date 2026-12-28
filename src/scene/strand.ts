@@ -114,6 +114,8 @@ export interface Extrusion {
   kind: 'plug' | 'pus';
   /** Suction keeps it upright instead of letting it curl over. */
   straight?: boolean;
+  /** Colours of the inside, from deep to pale. Ordinary sebum by default. */
+  goo?: [THREE.Color, THREE.Color];
 }
 
 /**
@@ -127,6 +129,8 @@ export function extrusionShape(e: Extrusion, out: number): Shape {
   const up = new THREE.Vector3().crossVectors(side, e.normal).normalize();
   const heading = noise(e.seed, 3) * Math.PI * 2;
   const curl = (e.straight ? 0.12 : 1) * (e.kind === 'pus' ? 5.4 : 2.6) * (0.7 + noise(e.seed, 4) * 0.6);
+
+  const [deep, pale] = e.goo ?? [SEBUM, PALE];
 
   const point = e.root.clone();
   const direction = new THREE.Vector3();
@@ -154,9 +158,9 @@ export function extrusionShape(e: Extrusion, out: number): Shape {
       const tone = ripple(e.seed + 2, m * 9) * 0.3;
       if (m < 0.09) color.copy(OXIDISED);
       else if (m < 0.24) color.copy(OXIDISED).lerp(AMBER, (m - 0.09) / 0.15);
-      else if (m < 0.42) color.copy(AMBER).lerp(SEBUM, (m - 0.24) / 0.18);
-      else color.copy(SEBUM).lerp(PALE, clamp((m - 0.42) * 1.6 + tone - 0.1, 0, 1));
-    } else color.copy(SEBUM).lerp(PALE, clamp(m * 1.3 + ripple(e.seed, m * 8) * 0.4, 0, 1));
+      else if (m < 0.42) color.copy(AMBER).lerp(deep, (m - 0.24) / 0.18);
+      else color.copy(deep).lerp(pale, clamp((m - 0.42) * 1.6 + tone - 0.1, 0, 1));
+    } else color.copy(deep).lerp(pale, clamp(m * 1.3 + ripple(e.seed, m * 8) * 0.4, 0, 1));
     return e.radius * lumps * cap * tail;
   };
 }

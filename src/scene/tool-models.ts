@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { lerp } from '../geometry';
 import { UNIT } from '../head';
 import { STRIP, stripHalfWidth } from '../strip';
@@ -96,6 +97,55 @@ export function createFinger(): THREE.Group {
   finger.traverse((o) => (o.castShadow = true));
   return finger;
 }
+
+const clampSteel = new THREE.MeshPhysicalMaterial({ color: '#8f9ca3', metalness: 0.5, roughness: 0.42, clearcoat: 0.25 });
+
+/** Rounded, so that its edges catch the light. */
+const rounded = (w: number, h: number, d: number, y: number, z: number, material: THREE.Material) => {
+  const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, Math.min(w, h, d) * 0.42), material);
+  m.position.set(0, y, z);
+  return m;
+};
+
+export interface ClampModel {
+  root: THREE.Group;
+  /** 1 jaws apart, 0 biting. */
+  gape: (amount: number) => void;
+  /** Where the cord is tied, in the space of the clamp. */
+  ring: THREE.Vector3;
+}
+
+/** Bites at the origin with its body along +Y. Same scale as the tools of the game. */
+export function createClamp(): ClampModel {
+  const root = new THREE.Group();
+  const jaws = [-1, 1].map((side) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(0, 0.62, side * 0.07);
+    pivot.add(rounded(0.52, 0.62, 0.05, -0.24, side * 0.03, clampSteel), ...[-0.42, -0.3, -0.18].map((y) => rounded(0.5, 0.05, 0.05, y, side * 0.06, darkSteel)), rounded(0.36, 0.6, 0.09, 0.32, side * 0.06, coral));
+    const teeth = Array.from({ length: 6 }, (_, i) => {
+      const t = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.1, 4).rotateX(side * Math.PI / 2), clampSteel);
+      t.position.set(-0.2 + i * 0.08, -0.55, side * -0.02);
+      return t;
+    });
+    pivot.add(...teeth);
+    root.add(pivot);
+    return { pivot, side };
+  });
+  const spring = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.035, 10, 24), darkSteel);
+  spring.rotation.y = Math.PI / 2;
+  spring.position.y = 0.62;
+  const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.66, 12).rotateZ(Math.PI / 2), darkSteel);
+  pin.position.y = 0.62;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.022, 10, 24), darkSteel);
+  ring.position.y = 1.2;
+  root.add(spring, pin, ring);
+  root.traverse((o) => void (o.castShadow = true));
+  return {
+    root, ring: new THREE.Vector3(0, 1.28, 0),
+    gape: (amount) => jaws.forEach(({ pivot, side }) => (pivot.rotation.x = side * (-0.05 - amount * 0.42))),
+  };
+}
+
 
 export function createTool(id: ToolId): ToolModel {
   const root = new THREE.Group();
@@ -199,6 +249,25 @@ export function createTool(id: ToolId): ToolModel {
       model.press = (p) => arms.forEach(({ pivot, side }) => (pivot.rotation.z = side * lerp(0.055, 0, Math.min(1, p * 4))));
       model.press(0);
       model.frame = { center: 1.25, size: 2.7 };
+      break;
+    }
+    case 'clamp': {
+      const clamp = createClamp();
+      clamp.gape(0.5);
+      root.add(clamp.root);
+      model.press = (p) => clamp.gape(lerp(0.8, 0.1, p));
+      model.frame = { center: 0.65, size: 1.7 };
+      break;
+    }
+    case 'scraper': {
+      const spoon = new THREE.Mesh(new THREE.SphereGeometry(0.24, 28, 18).scale(1, 1.35, 0.3), steel);
+      spoon.position.y = 0.3;
+      const load = new THREE.Mesh(new THREE.SphereGeometry(0.19, 20, 14), new THREE.MeshPhysicalMaterial({ color: '#d7a72f', roughness: 0.22, clearcoat: 1 }));
+      load.position.set(0, 0.3, 0.05);
+      root.add(spoon, load, cylinder(steel, 0.05, 0.07, 0.55, 1.7), capsule(coral, 0.12, 1.5, 4.4));
+      model.soil = (s) => load.scale.set(s + 0.001, s * 1.2 + 0.001, s * 0.6 + 0.001);
+      model.soil(0);
+      model.frame = { center: 1.3, size: 3 };
       break;
     }
     case 'fingers': {

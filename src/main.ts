@@ -3,14 +3,18 @@ import '@fontsource-variable/rubik';
 import './style.css';
 import './hub.css';
 import { Sound } from './audio';
-import { announce, canServe, characterOf, clientOf, collect, endVisit, hubView, jarSoFar, kindsOf, purchase, receiptOf, resumeCareer, startVisit, syncProfile } from './career';
+import { announce, canServe, characterOf, clientOf, collect, endVisit, hubView, jarSoFar, kindsOf, purchase, receiptOf, redecorate, resumeCareer, startVisit, syncProfile } from './career';
 import { clientById, CLIENTS } from './clients';
-import type { Client, ClientId, Stars } from './contracts';
+import type { Client, ClientId, DecorId, Stars } from './contracts';
 import { anchor, diagnose, Game, Grip, hitDistance, isHair, LET_GO, suction, type Problem } from './game';
 import { clamp, distance } from './geometry';
+import { depthOf } from './depth';
+import { hasArrived } from './economy';
+import { lipEdge, planeToPouch, pouchToPlane, type Lip } from './pouch';
 import { Pressure } from './pressure';
 import { Overlay, type Gauge } from './overlay';
 import { phaseOf } from './rares';
+import { prepareSculpture, sculptureOf } from './scene/sculpt';
 import { Stage } from './scene/stage';
 import { isUnderStrip } from './strip';
 import { loadSound, saveGame, saveSound } from './storage';
@@ -58,14 +62,25 @@ let serve = (id: ClientId): void => void (requested = id);
 /** Null until it is drawn, which happens soon after: the album is told once it is there. */
 let pictureOf = (_: Rare): HTMLCanvasElement | null => null;
 
+/** The same, for the place and what can be put in it. */
+let roomPicture = (): HTMLCanvasElement | null => null;
+let pieceOf = (_: DecorId): HTMLCanvasElement | null => null;
+let decorated = (): void => {};
+
 const hub = createHub(document.body, {
   onServe: (id) => serve(id),
   onBuy(id) {
     purchase(career, id);
     refreshLobby();
   },
+  onDecorate(id) {
+    redecorate(career, id);
+    decorated();
+    refreshLobby();
+    void drawPortraits(); // someone new may have come in
+  },
   onSound: () => toggleSound(),
-}, (id) => icons.get(id) ?? null, (rare) => pictureOf(rare));
+}, (id) => icons.get(id) ?? null, (rare) => pictureOf(rare), { room: () => roomPicture(), piece: (id) => pieceOf(id) });
 const lobbyView = () => hubView(career, portraits, sound.enabled);
 const refreshLobby = () => hub.update(lobbyView());
 
@@ -74,6 +89,9 @@ app.inert = true;
 hub.show(lobbyView());
 // Building the scene takes a moment: the lobby is painted first
 await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+
+// Picking up with a sculpted client: it has to be modelled first. If it cannot be, it falls back to a plainer face
+await prepareSculpture(game.character).catch(() => {});
 
 const canvas = $<HTMLCanvasElement>('canvas');
 const overlay = new Overlay($<HTMLCanvasElement>('overlay'));
@@ -90,20 +108,32 @@ function createStage(): Stage {
 }
 const stage = createStage();
 
-// --- Pictures of the special finds ------------------------------------------
+// --- Pictures of the special finds and of the decoration ---------------------
 const pictures = new Map<string, HTMLCanvasElement>();
-const wantedPictures = new Map<string, Rare>();
+const wantedPictures = new Map<string, () => HTMLCanvasElement>();
 let picturing = false;
 const pictureKey = ({ id, golden }: Rare) => `${id}:${golden}`;
 
-pictureOf = (rare) => {
-  const key = pictureKey(rare);
+function pictureFor(key: string, draw: () => HTMLCanvasElement): HTMLCanvasElement | null {
   const picture = pictures.get(key);
   if (picture) return picture;
-  wantedPictures.set(key, rare);
+  wantedPictures.set(key, draw);
   if (!picturing) void drawPictures();
   return null;
+}
+pictureOf = (rare) => pictureFor(pictureKey(rare), () => stage.findImage(rare, PICTURE_SIZE));
+pieceOf = (id) => pictureFor(`piece:${id}`, () => stage.decorImage(id, 240));
+roomPicture = () => pictureFor('room', () => stage.roomImage(1300, 1000));
+let hung = '';
+decorated = () => {
+  const { placed } = career.profile.decor;
+  const key = JSON.stringify(placed);
+  if (key === hung) return;
+  hung = key;
+  stage.decorate(placed);
+  pictures.delete('room');
 };
+decorated();
 
 /** One at a time, letting the page breathe in between, and never in the middle of a visit. */
 async function drawPictures(): Promise<void> {
@@ -112,9 +142,9 @@ async function drawPictures(): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 50));
     const [next] = wantedPictures;
     if (!next || !inLobby) break;
-    const [key, rare] = next;
+    const [key, draw] = next;
     wantedPictures.delete(key);
-    pictures.set(key, stage.findImage(rare, PICTURE_SIZE));
+    pictures.set(key, draw());
     refreshLobby();
   }
   wantedPictures.clear(); // whoever still needs one asks again
@@ -158,6 +188,7 @@ const PROBLEMS: Record<Problem, string> = {
   fast: 'Muy rápido: la navaja resbala. Baja la velocidad.',
   dirty: 'Limpia bien esta zona antes de hidratarla.',
   empty: 'Se acabó la crema del dedo. Suelta y toma más.',
+  shut: 'El pliegue lo tapa. Ábrelo más y sujétalo con una tenaza.',
 };
 
 // --- Panel -----------------------------------------------------------------
@@ -283,7 +314,7 @@ function setCameraTool(next: CameraTool | null): void {
   $('camera-pan').setAttribute('aria-pressed', String(next === 'pan'));
   $('camera-orbit').setAttribute('aria-pressed', String(next === 'orbit'));
   const label = labelOf(tool, career.profile.upgrades);
-  const [name, hint] = next ? CAMERA_HINTS[next] : [`${label.name}.`, label.hint];
+  const [name, hint] = next ? CAMERA_HINTS[next] : [`${label.name}.`, tool.id === 'fingers' && game.pouch ? 'Aprietan granos y puntos negros. También abren la bolsa: arrastra su borde para mirar dentro.' : tool.id === 'tweezers' && game.pouch ? 'Agarra una piedra de sebo y tira hacia la derecha con tensión pareja hasta que salga.' : label.hint];
   $('tool-name').textContent = name;
   $('tool-hint').textContent = hint;
 }
@@ -344,7 +375,7 @@ rinseButton.addEventListener('click', () => {
 const touches = new Map<number, Point>();
 let cursor: Point | null = null; // screen space
 /** `pinch` is the two-finger gesture; `pan` and `orbit` are single-pointer camera drags. */
-let mode: 'idle' | 'paint' | 'grip' | 'pan' | 'orbit' | 'pinch' | 'peel' = 'idle';
+let mode: 'idle' | 'paint' | 'grip' | 'pan' | 'orbit' | 'pinch' | 'peel' | 'lip' = 'idle';
 let last: Point = { x: 0, y: 0 }; // face space, previous paint position
 let lastStamp = 0;
 let pressedAt: Point = { x: 0, y: 0 }; // screen space
@@ -396,7 +427,8 @@ const local = (e: PointerEvent | WheelEvent): Point => {
 };
 
 function press(screen: Point): void {
-  const p = stage.pick(screen);
+  const fold = pointAtPouch(screen);
+  const p = fold && goesInside() ? pouchToPlane(fold.x, fold.y) : stage.pick(screen);
   pressedAt = screen;
   problemShown = '';
   stage.dismissStrip();
@@ -414,6 +446,8 @@ function press(screen: Point): void {
     return;
   }
   stage.pointer = p;
+  if (fold && (tool.id === 'fingers' || tool.id === 'clamp')) return takeLip(fold);
+  if (tool.mode === 'clamp') return toast('La tenaza solo sujeta pliegues de piel.');
   if (tool.mode === 'strip') placeStrip(p);
   else if (tool.mode === 'grip') startGrip(p);
   else {
@@ -430,6 +464,35 @@ function press(screen: Point): void {
   }
 }
 
+const pointAtPouch = (screen: Point) => (game.pouch ? stage.pickPouch(screen, false, goesInside()) : null);
+/** Tools for what is tucked away: they aim at what is in the pouch instead of at the skin over it. */
+const goesInside = () => tool.id === 'scraper' || tool.id === 'tweezers';
+
+/** Fingers open the pouch for as long as they hold it, or take a clamp off; a clamp stays where it is left. */
+function takeLip(p: Point): void {
+  const pouch = game.pouch!;
+  const clamped = pouch.clampAt(p);
+  if (clamped) {
+    if (tool.id === 'clamp') return toast('Ese borde ya está sujeto. Quita la tenaza con los dedos.');
+    pouch.clamps[clamped] = null;
+    sound.bite();
+    return;
+  }
+  if (!pouch.press(p)) return;
+  mode = 'lip';
+  hideToast();
+}
+
+function letLipGo(): void {
+  const pouch = game.pouch!;
+  const lip = pouch.grab?.lip;
+  if (!pouch.release(tool.id === 'clamp')) return toast('Hay muy poco borde y la tenaza se escurre. Tira un poco más.');
+  if (tool.id !== 'clamp' || !lip) return;
+  stage.bite(lip);
+  sound.bite();
+  navigator.vibrate?.(16);
+}
+
 function startGrip(p: Point): void {
   const item =
     game.nearest(p, reach(), (kind, i) => tool.kinds.includes(kind) && !(tool.id === 'needle' && i.open)) ??
@@ -441,6 +504,7 @@ function startGrip(p: Point): void {
     sound.startTool('vacuum');
   }
   if (!item) return explainMiss(p);
+  if (!game.canReach(item)) return toast(PROBLEMS.shut);
   const next = new Grip(game, tool, item);
   if (next.redundant) return tell(item);
   grip = next;
@@ -478,6 +542,9 @@ function explainMiss(p: Point): void {
   if (other) tell(other);
 }
 
+/** How loaded the scraper looks. */
+let scraped = 0;
+
 function paint(p: Point, dt: number): void {
   const travel = distance(last, p);
   const result = game.paint(tool, last, p, dt, reach());
@@ -500,10 +567,16 @@ function paint(p: Point, dt: number): void {
   if (tool.id === 'cream') {
     stage.soil(game.cream);
   }
+  if (tool.id === 'scraper') {
+    if (touched.length) game.pouch?.nudge(((p.x - last.x) / 250) * 1.6, (-(p.y - last.y) / 250) * 1.6);
+    scraped = Math.min(1, scraped + (touched.length ? travel / 700 : 0));
+    stage.soil(scraped);
+  }
   last = p;
 }
 
 function release(): void {
+  if (mode === 'lip') letLipGo();
   mode = 'idle';
   grip = null;
   gripMessage = null;
@@ -512,6 +585,7 @@ function release(): void {
   sound.stopTool();
   sound.strain(null);
   if (tool.id === 'cream') stage.soil(1);
+  if (tool.id === 'scraper') stage.soil((scraped = 0));
 }
 
 canvas.addEventListener('pointerdown', (e) => {
@@ -562,6 +636,11 @@ canvas.addEventListener('pointermove', (e) => {
     strip.peel = clamp(strip.before + (dx * strip.direction) / 230, strip.peel, 1);
     if (strip.peel > before) sound.glide('strip', 450);
   }
+  if (mode === 'lip') {
+    const at = stage.pickPouch(p, true);
+    if (at) game.pouch!.drag(at);
+    if (previous) sound.glide(tool.id, distance(previous, p) * 40);
+  }
   if (mode === 'paint') {
     // Coalesced events keep fast strokes continuous.
     const events = e.getCoalescedEvents?.() ?? [];
@@ -570,7 +649,8 @@ canvas.addEventListener('pointermove', (e) => {
     const dt = Math.max(0.001, (now - lastStamp) / 1000 / steps.length);
     lastStamp = now;
     for (const step of steps) {
-      const at = stage.pick(local(step));
+      const inside = goesInside() ? pointAtPouch(local(step)) : null;
+      const at = inside ? pouchToPlane(inside.x, inside.y) : stage.pick(local(step));
       if (!at) continue;
       stage.pointer = at;
       // The trimmer acts over time instead, in update().
@@ -742,13 +822,15 @@ function update(dt: number): void {
   clock += dt;
   updateKeyboardCamera(dt);
   const movingCamera = !!cameraTool || heldKeys.has(' ') || mode === 'pan' || mode === 'orbit' || mode === 'pinch';
-  const p = cursor && !movingCamera ? stage.pick(cursor) : null;
+  const inside = cursor && !movingCamera && goesInside() ? pointAtPouch(cursor) : null;
+  const p = inside ? pouchToPlane(inside.x, inside.y) : cursor && !movingCamera ? stage.pick(cursor) : null;
   if (!grip) stage.pointer = tool.id === 'strip' && (strip || stage.showingStrip) ? null : p;
   if (mode === 'paint' && p && tool.id === 'trimmer') {
     last = p;
     paint(p, dt);
   }
   updateStrip(dt);
+  game.pouch?.update(dt);
   const gauge = updateGrip(dt);
   stage.update(dt);
 
@@ -850,6 +932,18 @@ function attach(): void {
       queueMicrotask(finish);
     }
   };
+  if (game.pouch) {
+    game.pouch.onUnseal = () => {
+      stage.unseal();
+      sound.unsealed();
+      navigator.vibrate?.(20);
+    };
+    game.pouch.onOverstretch = () => {
+      mode = 'idle';
+      game.hurt(pouchToPlane(0, 0));
+      toast('¡Ay! No tires tanto del pliegue.');
+    };
+  }
   game.onPhase = (item, phase) => {
     const { count } = phaseOf(item)!;
     sound.phase(item.rare!, phase + 1, count);
@@ -888,6 +982,7 @@ function letGo(): void {
 /** Sits down with the current visit, new or already started. */
 function enterGame(): void {
   letGo();
+  decorated(); // another tab may have changed it
   stage.load(game);
   attach();
   listGoals();
@@ -936,7 +1031,18 @@ function closeVisit(): void {
   endVisit(career);
 }
 
+let modelling = false;
 serve = (id) => {
+  const character = characterOf(clientById(id));
+  if (character.sculpture && !sculptureOf(character)) {
+    if (modelling) return;
+    modelling = true;
+    toast('Se está acomodando en la silla…');
+    void prepareSculpture(character)
+      .then(() => inLobby && serve(id), () => toast('Este dispositivo no puede mostrar a este cliente.'))
+      .finally(() => (modelling = false));
+    return;
+  }
   const { game: current } = career;
   if (!current) return beginVisit(id);
   const client = clientOf(current);
@@ -1038,11 +1144,13 @@ async function drawPortraits(): Promise<void> {
   if (drawing) return;
   drawing = true;
   for (const client of CLIENTS) {
-    if (portraits.has(client.id)) continue;
+    if (portraits.has(client.id) || !hasArrived(career.profile, client)) continue;
     await new Promise((resolve) => setTimeout(resolve, 60));
+    // The first time, sculpted ones take a moment to model
+    if (!(await prepareSculpture(characterOf(client)).then(() => true, () => false))) continue;
     if (!inLobby || document.querySelector('dialog[open]')) break;
     const face = Object.assign(document.createElement('canvas'), { width: 340, height: 408 });
-    stage.portraits([{ game: sampleOf(client), canvas: face }], { keepFace: false }); // sitting down loads the visit again
+    stage.portraits([{ game: sampleOf(client), canvas: face }], { keepFace: false, plain: true }); // sitting down loads the visit again
     portraits.set(client.id, face.toDataURL('image/webp', 0.9));
     refreshLobby();
   }
@@ -1058,7 +1166,7 @@ saveButton.addEventListener('click', () => {
 const knockButton = (target: EventTarget | null) => {
   const button = target instanceof Element && target.closest('button');
   if (!button) return;
-  if (button.closest('.hub-nav, .hub-line')) return sound.turn();
+  if (button.closest('.hub-nav, .hub-line, .hub-groups')) return sound.turn();
   const keys = [...toolButtons.values()];
   const index = keys.indexOf(button as HTMLButtonElement);
   if (index < 0) sound.key();
@@ -1112,4 +1220,4 @@ else {
 }
 requestAnimationFrame(frame);
 
-if (import.meta.env.DEV) Object.assign(window, { popina: { game: () => game, career, stage, anchor, selectTool, diagnose, grip: () => grip } });
+if (import.meta.env.DEV) Object.assign(window, { popina: { game: () => game, career, stage, anchor, selectTool, diagnose, grip: () => grip, depthOf, lumpSpot: (id: number) => { const r = canvas.getBoundingClientRect(); const p = stage.project(game.items[id]); return { x: p.x + r.left, y: p.y + r.top }; }, toPouch: planeToPouch, clampSpot: (l: Lip) => game.pouch && { x: l === 'upper' ? game.pouch.state.upperAt : game.pouch.state.lowerAt, y: lipEdge(0, l, game.pouch.state) + (l === 'upper' ? 0.08 : -0.08) } } });

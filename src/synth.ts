@@ -243,6 +243,61 @@ export function glideLoop(rate: number, rng: Rng): Float32Array {
   return normalise(out, 0.8);
 }
 
+/**
+ * Loop: a finger turning slowly in a jar of honey. There is no rubbing in it: a thick mass folds over itself, holds on
+ * and lets go, with a fat gulp here and there as a pocket closes.
+ */
+export function honeyLoop(rate: number, rng: Rng): Float32Array {
+  const seconds = 4;
+  const out = new Float32Array(Math.floor(seconds * rate));
+  // The mass: a deep resonance that sinks and swells with each fold, silent in between
+  const source = dullNoise(out.length, rate, 420, rng);
+  let low = 0;
+  let band = 0;
+  for (let i = 0; i < out.length * 2; i++) {
+    const t = (i % out.length) / out.length;
+    const turn = 0.5 + 0.5 * Math.sin(TAU * 7 * t + 1.1 * Math.sin(TAU * 2 * t));
+    const f = 2 * Math.sin((Math.PI * (170 + 260 * turn ** 1.5)) / rate);
+    low += f * band;
+    band += f * (source[i % out.length] - low - 0.09 * band);
+    out[i % out.length] = band * turn ** 2.2;
+  }
+  normalise(out, 0.8);
+  // A few gulps, never evenly spaced and well inside the mass: any louder and it sounds like being under water
+  const gulps = new Float32Array(out.length);
+  for (let at = 0; at < seconds; at += between(rng, 0.12, 0.38)) {
+    const big = rng() < 0.3;
+    const frequency = big ? between(rng, 140, 195) : between(rng, 210, 390);
+    const decay = big ? between(rng, 0.05, 0.075) : between(rng, 0.022, 0.042);
+    addBubble(gulps, rate, { at, frequency, climb: between(rng, 0.08, 0.3), decay, volume: big ? 0.9 : between(rng, 0.25, 0.6) });
+    // The film that stretches and snaps back over it: what makes it wet instead of hollow
+    addBubble(gulps, rate, { at: at + 0.012, frequency: frequency * 2.3, climb: 0.3, decay: decay * 0.45, volume: big ? 0.3 : 0.16 });
+    if (big) addBubble(gulps, rate, { at: at + 0.045, frequency: frequency * 1.6, climb: 0.2, decay: 0.026, volume: 0.35 });
+  }
+  // Rough edges on each gulp: a pure tone is what makes it artificial
+  const grit = dullNoise(out.length, rate, 700, rng);
+  normalise(gulps, 0.42);
+  for (let i = 0; i < out.length; i++) out[i] += gulps[i] * (0.55 + 1.1 * Math.abs(grit[i]) + 0.35 * grit[i]);
+  return normalise(out, 0.8);
+}
+
+/** A fat lump coming unstuck: it stretches, gives in with a gulp and settles. */
+export function glob(rate: number, rng: Rng): Float32Array {
+  const out = new Float32Array(Math.floor(0.5 * rate));
+  addBubble(out, rate, { at: 0, frequency: between(rng, 120, 138), climb: 0.3, decay: 0.07, volume: 1 });
+  addBubble(out, rate, { at: 0.075, frequency: between(rng, 225, 260), climb: 0.18, decay: 0.04, volume: 0.65 });
+  addBubble(out, rate, { at: 0.13, frequency: between(rng, 170, 195), climb: 0.1, decay: 0.045, volume: 0.45 });
+  addBubble(out, rate, { at: 0.21, frequency: between(rng, 300, 350), climb: 0.12, decay: 0.022, volume: 0.12 });
+  normalise(out, 1);
+  // The sticky part of it letting go
+  const film = dullNoise(out.length, rate, 650, rng);
+  for (let i = 0; i < out.length; i++) {
+    const t = i / rate;
+    out[i] = out[i] * (0.7 + 0.5 * Math.abs(film[i])) + film[i] * 0.5 * (1 - Math.exp(-t / 0.012)) * Math.exp(-t / 0.06);
+  }
+  return normalise(out, 0.8);
+}
+
 /** Loop: distant, muffled air. */
 export function airLoop(rate: number, rng: Rng): Float32Array {
   return normalise(dullNoise(Math.floor(2.5 * rate), rate, 260, rng), 0.8);
