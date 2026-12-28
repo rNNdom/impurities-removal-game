@@ -1,0 +1,61 @@
+import { CLIENTS } from './clients';
+import type { Profile } from './contracts';
+import { SHOP, STARTER_TOOLS } from './economy';
+import { TOOLS } from './tools';
+
+const PROFILE_KEY = 'popina:profile';
+const PROFILE_VERSION = 1;
+
+const ALL_TOOLS = TOOLS.map((t) => t.id);
+const ALL_UPGRADES = SHOP.flatMap((i) => i.upgrades);
+
+export const newProfile = (): Profile => ({
+  version: PROFILE_VERSION,
+  coins: 0,
+  tools: [...STARTER_TOOLS],
+  upgrades: [],
+  visits: {},
+});
+
+/** For whoever was already playing before the shop existed: they keep every tool they had. */
+export const veteranProfile = (): Profile => ({ ...newProfile(), tools: [...ALL_TOOLS] });
+
+const count = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
+
+/**
+ * Null when there is no profile or it makes no sense. Unknown ids and odd visits are only dropped:
+ * not worth losing the coins over.
+ */
+export function loadProfile(): Profile | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PROFILE_KEY) ?? 'null') as Profile | null;
+    if (!saved || saved.version !== PROFILE_VERSION || !count(saved.coins)) return null;
+    if (!Array.isArray(saved.tools) || !Array.isArray(saved.upgrades)) return null;
+    const visits: Profile['visits'] = {};
+    for (const { id } of CLIENTS) {
+      const visit = saved.visits?.[id];
+      if (visit && count(visit.count) && visit.count > 0 && [1, 2, 3].includes(visit.bestStars))
+        visits[id] = { count: visit.count, bestStars: visit.bestStars };
+    }
+    return {
+      version: PROFILE_VERSION,
+      coins: saved.coins,
+      // The starter set is always there, so nobody can get stuck.
+      tools: ALL_TOOLS.filter((t) => STARTER_TOOLS.includes(t) || saved.tools.includes(t)),
+      upgrades: ALL_UPGRADES.filter((u) => saved.upgrades.includes(u)),
+      visits,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Returns false when the browser refuses to store (private mode, quota, blocked). */
+export function saveProfile(profile: Profile): boolean {
+  try {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+    return true;
+  } catch {
+    return false;
+  }
+}
