@@ -38,6 +38,16 @@ export class SkinLayers {
     this.textures[index].needsUpdate = true;
   }
 
+  /** Copy of everything on the skin, to put it back later with restore(). */
+  snapshot(): Uint8Array[] {
+    return this.data.map((d) => d.slice());
+  }
+
+  restore(snapshot: Uint8Array[]): void {
+    this.data.forEach((d, i) => d.set(snapshot[i]));
+    this.textures.forEach((t) => (t.needsUpdate = true));
+  }
+
   /** Adds (or, with a negative amount, removes) a soft disc. `hardness` is the solid share of it. */
   splat(channel: Channel, p: Point, radius: number, amount: number, hardness = 0.35): void {
     const [index, offset] = CHANNELS[channel];

@@ -232,17 +232,38 @@ export function createTool(id: ToolId): ToolModel {
       break;
     }
     case 'strip': {
-      const sheet = new THREE.Mesh(new THREE.PlaneGeometry(STRIP.length * UNIT, 1, 30, 4), new THREE.MeshStandardMaterial({ color: '#86bdd4', roughness: 0.9, side: THREE.DoubleSide }));
-      const p = sheet.geometry.getAttribute('position');
-      for (let i = 0; i < p.count; i++) {
-        const x = p.getX(i);
-        p.setY(i, p.getY(i) * 2 * stripHalfWidth(x / UNIT) * UNIT);
-        p.setZ(i, -x * x * 0.45);
+      // Only seen as an icon: on the face, the stage draws the real one
+      const sheet = (color: string, scale: number, y: number) => {
+        const mesh = new THREE.Mesh(
+          new THREE.PlaneGeometry(STRIP.length * UNIT, 1, 30, 4),
+          new THREE.MeshStandardMaterial({ color, roughness: 0.8, side: THREE.DoubleSide }),
+        );
+        const p = mesh.geometry.getAttribute('position');
+        for (let i = 0; i < p.count; i++) {
+          const x = p.getX(i);
+          p.setXYZ(i, x * scale, p.getY(i) * 2 * stripHalfWidth(x / UNIT) * UNIT * scale, -((x * scale) ** 2) * 0.45);
+        }
+        mesh.geometry.rotateX(-Math.PI / 2); // lies flat on the skin
+        mesh.geometry.computeVertexNormals();
+        mesh.position.y = y;
+        root.add(mesh);
+      };
+      sheet('#17647f', 1, 0.2);
+      sheet('#3fa3c4', 0.86, 0.212);
+      // What it is for: the plugs it pulled out
+      const plug = new THREE.MeshStandardMaterial({ color: '#f3dfa6', roughness: 0.5 });
+      const tip = new THREE.MeshStandardMaterial({ color: '#4a2c1a', roughness: 0.6 });
+      for (const [x, z] of [[-0.42, 0.02], [-0.25, -0.12], [-0.2, 0.13], [-0.04, 0], [0.12, -0.13], [0.17, 0.12], [0.33, -0.01], [0.47, 0.1]]) {
+        const base = 0.2 - x * x * 0.45;
+        const stem = cylinder(plug, 0.022, 0.03, base, base + 0.11);
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.03, 12, 8), tip);
+        head.position.y = base + 0.12;
+        for (const part of [stem, head]) {
+          part.position.x = x;
+          part.position.z = z;
+          root.add(part);
+        }
       }
-      sheet.geometry.rotateX(-Math.PI / 2); // lies flat on the skin
-      sheet.geometry.computeVertexNormals();
-      sheet.position.y = 0.2;
-      root.add(sheet);
       model.frame = { center: 0.1, size: 1.6 };
       break;
     }
@@ -275,4 +296,27 @@ export function createTool(id: ToolId): ToolModel {
     if (o instanceof THREE.Mesh && o.material !== glass) o.castShadow = true;
   });
   return model;
+}
+
+/** How a tool looks in the tray and the shop: the tool itself, unless what the hand holds would not explain it. */
+export function createIcon(id: ToolId): ToolModel {
+  if (id !== 'cream') return createTool(id);
+  // In use it is a dab on a fingertip; on its own, an open jar says it better
+  const root = new THREE.Group();
+  const jar = new THREE.Group();
+  jar.add(
+    cylinder(coral, 0.62, 0.56, 0, 0.62),
+    cylinder(white, 0.625, 0.6, 0.2, 0.44),
+    cylinder(darkSteel, 0.58, 0.58, 0.6, 0.7),
+  );
+  const swirl = [[0, 1.13], [0.05, 1.08], [0.1, 0.98], [0.22, 0.93], [0.25, 0.87], [0.4, 0.83], [0.43, 0.77], [0.54, 0.74], [0.55, 0.68]];
+  jar.add(new THREE.Mesh(new THREE.LatheGeometry(swirl.reverse().map(([r, y]) => new THREE.Vector2(r, y)), 40), white));
+  const lid = new THREE.Group();
+  lid.add(cylinder(green, 0.6, 0.6, 0, 0.2));
+  lid.position.set(0.42, 0.5, -0.5);
+  lid.rotation.set(1.25, 0, -0.35);
+  jar.add(lid);
+  jar.rotation.set(0.32, 0, 0.3); // undoes the tilt every icon gets, and shows what is inside
+  root.add(jar);
+  return { root, frame: { center: 0.52, size: 2 } };
 }
