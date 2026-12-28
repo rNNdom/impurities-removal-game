@@ -200,7 +200,7 @@ dialog form { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8p
 .compare canvas { width: 100%; display: block; border-radius: 12px; background: var(--tile); }
 /* The way back stays in reach however long the result is */
 #finish form { position: sticky; bottom: -26px; margin: 8px -26px -26px; padding: 12px 26px 22px; background: var(--paper); }
-#finish .compare { max-width: min(100%, 62dvh); margin-inline: auto; }
+#finish .compare { max-width: min(100%, 46dvh); margin-inline: auto; }
 .compare figcaption { text-align: center; margin-top: 6px; font-weight: 550; }
 
 /* Phones and narrow windows ----------------------------------------------- */
