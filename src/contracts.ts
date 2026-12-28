@@ -1,4 +1,4 @@
-import type { ToolId } from './types';
+import type { GoalKind, RareId, ToolId } from './types';
 
 /**
  * Shapes shared by the client, shop and interface code of stage 1. Agreed before the work was split:
@@ -41,6 +41,10 @@ export interface ShopItem {
 export interface Payment {
   base: number;
   tip: number;
+  /** For the special finds. Absent in receipts from before they existed. */
+  finds?: number;
+  /** For the longest run of clean extractions. Absent in older receipts. */
+  combo?: number;
   total: number;
 }
 
@@ -62,6 +66,66 @@ export interface Profile {
   veteran: boolean;
   /** Of the latest visits paid for, newest first. */
   receipts: Receipt[];
+  collection: Collection;
+}
+
+/** Everything taken out so far. Only grows. */
+export interface Collection {
+  /** How many of each kind ended up in the jar. */
+  jar: Partial<Record<GoalKind, number>>;
+  /** Special finds, by id. */
+  album: Partial<Record<RareId, AlbumEntry>>;
+  /** Longest run of clean extractions ever. */
+  bestCombo: number;
+}
+
+export interface AlbumEntry {
+  count: number;
+  golden: number;
+  /** Largest one, in tenths of a millimetre. */
+  record: number;
+}
+
+/** A run of extractions without hurting the skin or snapping a hair. Time never breaks it. */
+export interface ComboState {
+  count: number;
+  /** Longest of this visit. */
+  best: number;
+  /** Steps reached with the current run, 0 to 5. */
+  tier: number;
+  /** Extractions that reach the next step, or null at the top. */
+  next: number | null;
+}
+
+/** Shelf of jars and album, already worked out for the interface. */
+export interface CollectionView {
+  /** Jars filled so far, plus the one being filled. */
+  jars: JarView[];
+  /** Everything ever collected. */
+  total: number;
+  album: AlbumCard[];
+  bestCombo: number;
+}
+
+export interface JarView {
+  /** 0 to 1. */
+  fill: number;
+  capacity: number;
+  /** What is inside, most common first. Shares add up to 1. */
+  contents: { kind: GoalKind; share: number }[];
+}
+
+export interface AlbumCard {
+  id: RareId;
+  name: string;
+  /** Shown once found. */
+  story: string;
+  /** Shown before finding it: where it may turn up. */
+  hint: string;
+  found: number;
+  golden: number;
+  /** Ready to show, e.g. "14,2 mm". Null until found. */
+  record: string | null;
 }
 
 /** Everything the lobby shows, already worked out: the interface holds no game rules. */
@@ -69,6 +133,7 @@ export interface HubView {
   coins: number;
   clients: ClientCard[];
   shop: ShopCard[];
+  collection: CollectionView;
   sound: boolean;
   /** The browser refuses to store: whatever is earned from here on goes away with the page. */
   unsaved: boolean;

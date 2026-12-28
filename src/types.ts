@@ -42,6 +42,19 @@ export interface Item extends Point {
   prep: number;
   /** Pimples and ingrown hairs must be opened with the needle first. */
   open: boolean;
+  /** Set on the one or two special finds of a visit. */
+  rare?: Rare;
+}
+
+/** Special finds. Each one is an oversized relative of an ordinary kind and is cleaned with the same tools. */
+export type RareId = 'giant' | 'endless' | 'volcano' | 'fossil' | 'antenna';
+
+export interface Rare {
+  id: RareId;
+  /** The golden version: same thing, much harder to come across. */
+  golden: boolean;
+  /** How big it turned out, in tenths of a millimetre, for the album record. */
+  size: number;
 }
 
 export type ToolId =
