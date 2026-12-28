@@ -1,4 +1,5 @@
 import type { Character } from './character';
+import type { Stars, UpgradeId } from './contracts';
 import { generateItems } from './generate';
 import { clamp, distance, distanceToSegment, lerp } from './geometry';
 import { isUnderStrip } from './strip';
@@ -13,6 +14,10 @@ const RAZOR_MAX_SPEED = 1500;
 const GAUZE_MAX_SPEED = 1100;
 /** Blackheads this close to the one being squeezed come out with it. */
 const SQUEEZE_REACH = 9.5;
+/** How far the second nozzle of the vacuum gets. */
+const DOUBLE_REACH = 36;
+/** Hairs that fill the razor up. */
+const RAZOR_CAPACITY = 60;
 /** Share of a target that comes out when its preparation was skipped. */
 const UNPREPARED_LIMIT = 0.3;
 
@@ -48,8 +53,12 @@ export interface Diagnosis {
   tool: ToolId;
 }
 
-/** What this item is and what it needs right now. The single source for hints and tool suggestions. */
-export function diagnose(i: Item): Diagnosis {
+/**
+ * What this item is and what it needs right now. The single source for hints and tool suggestions.
+ * Given the tools the player owns, it picks among the alternatives one they have.
+ */
+export function diagnose(i: Item, owned?: readonly ToolId[]): Diagnosis {
+  const has = (tool: ToolId) => !owned || owned.includes(tool);
   switch (i.kind) {
     case 'dust':
       return { title: 'Polvo', advice: 'Bárrelo con la brocha', tool: 'brush' };
@@ -67,7 +76,9 @@ export function diagnose(i: Item): Diagnosis {
       return { title: 'Pelo suelto', advice: 'Sácalo con las pinzas', tool: 'tweezers' };
     case 'nose':
     case 'ear':
-      return { title: 'Pelo rebelde', advice: 'Usa el recortador', tool: 'trimmer' };
+      return has('trimmer')
+        ? { title: 'Pelo rebelde', advice: 'Usa el recortador', tool: 'trimmer' }
+        : { title: 'Pelo rebelde', advice: 'Sácalo con las pinzas', tool: 'tweezers' };
     case 'ingrown':
       return i.open
         ? { title: 'Pelo liberado', advice: 'Tira despacio con las pinzas', tool: 'tweezers' }
@@ -77,9 +88,11 @@ export function diagnose(i: Item): Diagnosis {
         ? { title: 'Espinilla abierta', advice: 'Aprieta con los dedos', tool: 'fingers' }
         : { title: 'Espinilla cerrada', advice: 'Ábrela con la aguja', tool: 'needle' };
     case 'blackhead':
-      return isDeep(i)
-        ? { title: 'Punto negro profundo', advice: 'Aspíralo o apriétalo', tool: 'extractor' }
-        : { title: 'Punto negro superficial', advice: 'Aspíralo o apriétalo', tool: 'vacuum' };
+      return {
+        title: isDeep(i) ? 'Punto negro profundo' : 'Punto negro superficial',
+        advice: has('vacuum') ? 'Aspíralo o apriétalo' : has('extractor') ? 'Usa el extractor o los dedos' : 'Apriétalo con los dedos',
+        tool: (isDeep(i) ? (['extractor', 'vacuum'] as const) : (['vacuum', 'extractor'] as const)).find(has) ?? 'fingers',
+      };
     case 'hydration':
       return { title: 'Piel seca', advice: 'Extiende crema', tool: 'cream' };
   }
@@ -102,6 +115,8 @@ export class Game {
     readonly character: Character,
     readonly seed: number,
     snapshot?: Snapshot,
+    /** Can be replaced mid-visit, e.g. after a purchase. */
+    public upgrades: ReadonlySet<UpgradeId> = new Set(),
   ) {
     this.items = generateItems(character, seed);
     if (!snapshot || snapshot.hp.length !== this.items.length) return;
@@ -145,7 +160,7 @@ export class Game {
   }
 
   /** 1 to 3 stars, depending on how gently the skin was treated. */
-  get stars(): number {
+  get stars(): Stars {
     return this.damage <= 6 ? 3 : this.damage <= 18 ? 2 : 1;
   }
 
@@ -196,8 +211,13 @@ export class Game {
     return this.creamLeft;
   }
 
+  /** Area of effect of a tool, upgrades included. */
+  radiusOf(tool: Tool): number {
+    return tool.id === 'razor' && this.upgrades.has('razor-wide') ? tool.radius * 1.5 : tool.radius;
+  }
+
   /** Applies a paint tool from a to b during dt seconds. */
-  paint(tool: Tool, a: Point, b: Point, dt: number, radius = tool.radius): PaintResult {
+  paint(tool: Tool, a: Point, b: Point, dt: number, radius = this.radiusOf(tool)): PaintResult {
     const travel = Math.min(distance(a, b), radius * 2);
     switch (tool.id) {
       case 'foam': return this.cover(a, b, radius);
@@ -241,8 +261,9 @@ export class Game {
     if (!ready.length) return { touched: [], problem: 'dry' };
     if (length / Math.max(dt, 0.001) > RAZOR_MAX_SPEED) return { touched: [], problem: 'fast' };
     const against = (b.y - a.y) / length < -0.6;
+    const capacity = RAZOR_CAPACITY * (this.upgrades.has('razor-wide') ? 2 : 1);
     for (const i of ready) {
-      this.clog.razor = Math.min(1, this.clog.razor + 1 / 60);
+      this.clog.razor = Math.min(1, this.clog.razor + 1 / capacity);
       this.clean(i, 'razor');
     }
     return { touched: ready, problem: against ? 'grain' : undefined };
@@ -291,9 +312,10 @@ export class Game {
     );
   }
 
-  /** Blackheads a pore strip placed here would take: only shallow ones. */
+  /** Blackheads a pore strip placed here would take: only shallow ones, unless it is the deep strip. */
   stripCatch(at: Point): Item[] {
-    return this.items.filter((i) => i.hp > 0 && i.kind === 'blackhead' && isUnderStrip(i, at) && !isDeep(i));
+    const deep = this.upgrades.has('strip-deep');
+    return this.items.filter((i) => i.hp > 0 && i.kind === 'blackhead' && isUnderStrip(i, at) && (deep || !isDeep(i)));
   }
 }
 
@@ -314,7 +336,7 @@ export class Grip {
   private opening = 0;
   private strain = 0;
   private clock = 0;
-  /** Neighbours squeezed out along with the target. */
+  /** Neighbours that come out along with the target. */
   readonly companions: Item[];
 
   constructor(
@@ -323,9 +345,18 @@ export class Grip {
     readonly item: Item,
   ) {
     this.technique = TECHNIQUES[tool.id]![item.kind]!;
-    this.companions = tool.id === 'fingers' && item.kind === 'blackhead'
-      ? game.items.filter((i) => i !== item && i.kind === 'blackhead' && i.hp > 0 && distance(i, item) <= SQUEEZE_REACH)
-      : [];
+    this.companions = this.findCompanions();
+  }
+
+  private findCompanions(): Item[] {
+    const { game, tool, item } = this;
+    if (item.kind !== 'blackhead') return [];
+    const isOther = (kind: Kind, i: Item) => i !== item && kind === 'blackhead';
+    if (tool.id === 'fingers')
+      return game.items.filter((i) => isOther(i.kind, i) && i.hp > 0 && distance(i, item) <= SQUEEZE_REACH);
+    if (tool.id !== 'vacuum' || !game.upgrades.has('vacuum-double')) return [];
+    const second = game.nearest(item, DOUBLE_REACH, isOther);
+    return second ? [second] : [];
   }
 
   /** Small ones give in sooner. */
@@ -367,6 +398,7 @@ export class Grip {
     const [low, high] = this.band;
     this.clock += dt;
     if (force > high) {
+      if (this.tool.id === 'tweezers' && this.game.upgrades.has('tweezers-firm')) return 'none';
       this.strain += dt * (1.2 + (force - high) * 6);
       if (this.strain >= 1) {
         this.strain = -2; // time to react before it hurts again

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DON_POPI } from '../src/character';
+import type { UpgradeId } from '../src/contracts';
+import { STARTER_TOOLS } from '../src/economy';
 import { anchor, diagnose, Game, Grip, isDeep, suction } from '../src/game';
 import { isUnderStrip, STRIP, stripPosition } from '../src/strip';
 import { GOALS, TOOLS, toolById } from '../src/tools';
@@ -42,6 +44,21 @@ describe('routine', () => {
     expect(game.finished).toBe(true);
     expect(game.damage).toBe(0);
     expect(game.stars).toBe(3);
+  });
+
+  it('the starter set cleans everything Nico and Marta bring, and nose and ear hair', () => {
+    const game = new Game(DON_POPI, 42);
+    for (const kind of ['dust', 'crust', 'grime', 'brow', 'nose', 'ear', 'pimple', 'blackhead'] as const)
+      for (const item of game.items.filter((i) => i.kind === kind)) {
+        for (let i = 0; i < 400 && item.hp > 0; i++) {
+          const { tool } = diagnose(item, STARTER_TOOLS);
+          expect(STARTER_TOOLS).toContain(tool);
+          if (toolById(tool).mode === 'grip') gripWell(game, tool, item);
+          else paintWell(game, tool, item);
+        }
+        expect(item.hp, `${item.kind} #${item.id}`).toBe(0);
+      }
+    expect(game.damage).toBe(0);
   });
 
   it('beard, pimples and ingrown hairs always need more than one tool', () => {
@@ -194,5 +211,119 @@ describe('paint tools', () => {
     game.beginPaint();
     expect(game.paint(toolById('cream'), spot, { x: spot.x + 4, y: spot.y }, DT, 8).problem).toBe('dirty');
     expect(spot.hp).toBe(1);
+  });
+});
+
+describe('diagnosis', () => {
+  const game = new Game(DON_POPI, 1);
+  const shallow = find(game, 'blackhead', (i) => !isDeep(i));
+  const deep = find(game, 'blackhead', isDeep);
+
+  it('suggests a tool the player owns', () => {
+    expect(diagnose(shallow).tool).toBe('vacuum');
+    expect(diagnose(deep).tool).toBe('extractor');
+    for (const item of [shallow, deep]) {
+      expect(diagnose(item, STARTER_TOOLS)).toMatchObject({ tool: 'fingers', advice: 'Apriétalo con los dedos' });
+      expect(diagnose(item, [...STARTER_TOOLS, 'extractor']).tool).toBe('extractor');
+      expect(diagnose(item, [...STARTER_TOOLS, 'vacuum']).tool).toBe('vacuum');
+    }
+    expect(diagnose(find(game, 'ear')).tool).toBe('trimmer');
+    expect(diagnose(find(game, 'ear'), STARTER_TOOLS).tool).toBe('tweezers');
+  });
+
+  it('says the same with every tool as without a list', () => {
+    const all = TOOLS.map((t) => t.id);
+    for (const item of game.items) expect(diagnose(item, all)).toEqual(diagnose(item));
+  });
+});
+
+describe('upgrades', () => {
+  const play = (...upgrades: UpgradeId[]) => new Game(DON_POPI, 1, undefined, new Set(upgrades));
+
+  it('firm tweezers never snap a hair nor hurt, they just stop pulling', () => {
+    for (const kind of ['ingrown', 'brow', 'nose', 'ear'] as const) {
+      const pull = (game: Game) => {
+        const item = find(game, kind);
+        item.open = true;
+        item.hp = 0.5;
+        const grip = new Grip(game, toolById('tweezers'), item);
+        return { item, events: new Set(Array.from({ length: 120 }, () => grip.step(1.15, DT))) };
+      };
+      const plain = play();
+      expect(pull(plain).events).toContain('snapped');
+      expect(plain.damage).toBeGreaterThan(0);
+
+      const firm = play('tweezers-firm');
+      const { item, events } = pull(firm);
+      expect([...events]).toEqual(['none']);
+      expect(item.hp).toBe(0.5);
+      expect(firm.damage).toBe(0);
+      expect(gripWell(firm, 'tweezers', item)).toBe('out');
+    }
+  });
+
+  it('firm tweezers do not make other tools any safer', () => {
+    const game = play('tweezers-firm');
+    const grip = new Grip(game, toolById('fingers'), find(game, 'blackhead'));
+    expect(Array.from({ length: 60 }, () => grip.step(1, DT))).toContain('hurt');
+  });
+
+  it('the deep strip also takes deep blackheads', () => {
+    const plain = play();
+    const deep = play('strip-deep');
+    const at = find(plain, 'blackhead', isDeep);
+    expect(plain.stripCatch(at).some(isDeep)).toBe(false);
+    const under = deep.items.filter((i) => i.kind === 'blackhead' && isUnderStrip(i, at));
+    expect(under.some(isDeep)).toBe(true);
+    expect(deep.stripCatch(at)).toEqual(under);
+  });
+
+  it('the double nozzle takes the closest blackhead too, if there is one within reach', () => {
+    const gap = (a: Item, b: Item) => Math.hypot(a.x - b.x, a.y - b.y);
+    const game = play('vacuum-double');
+    const blackheads = game.items.filter((i) => i.kind === 'blackhead');
+    for (const item of blackheads) {
+      const closest = blackheads.filter((i) => i !== item).sort((a, b) => gap(a, item) - gap(b, item))[0];
+      const { companions } = new Grip(game, toolById('vacuum'), item);
+      expect(companions).toEqual(gap(closest, item) <= 36 ? [closest] : []);
+    }
+
+    const item = blackheads.find((i) => new Grip(game, toolById('vacuum'), i).companions.length)!;
+    const [second] = new Grip(game, toolById('vacuum'), item).companions;
+    expect(gripWell(game, 'vacuum', item)).toBe('out');
+    expect(game.tally('blackhead').done).toBe(2);
+    expect(second.hp).toBe(0);
+    for (const other of blackheads) if (other.hp > 0) expect(new Grip(game, toolById('vacuum'), other).companions).not.toContain(second);
+
+    const plain = play();
+    for (const i of plain.items.filter((i) => i.kind === 'blackhead')) expect(new Grip(plain, toolById('vacuum'), i).companions).toEqual([]);
+    expect(new Grip(game, toolById('extractor'), blackheads.find((i) => i.hp > 0)!).companions).toEqual([]);
+  });
+
+  it('the wide razor covers 50% more and takes twice as long to fill up', () => {
+    const razor = toolById('razor');
+    const shave = (game: Game) => {
+      game.items.forEach((i) => (i.prep = 1));
+      const p = anchor(find(game, 'beard'));
+      return game.paint(razor, p, { x: p.x, y: p.y + 10 }, DT).touched.length;
+    };
+    const plain = play();
+    const wide = play('razor-wide');
+    expect(plain.radiusOf(razor)).toBe(razor.radius);
+    expect(wide.radiusOf(razor)).toBe(razor.radius * 1.5);
+    for (const tool of TOOLS) if (tool.id !== 'razor') expect(wide.radiusOf(tool)).toBe(tool.radius);
+
+    const [few, many] = [shave(plain), shave(wide)];
+    expect(many).toBeGreaterThan(few);
+    expect(plain.clog.razor).toBeCloseTo(few / 60);
+    expect(wide.clog.razor).toBeCloseTo(many / 120);
+  });
+
+  it('work on a restored game and can change halfway', () => {
+    const saved = play().snapshot();
+    const game = new Game(DON_POPI, 1, saved, new Set<UpgradeId>(['razor-wide']));
+    expect(game.radiusOf(toolById('razor'))).toBe(45);
+    game.upgrades = new Set();
+    expect(game.radiusOf(toolById('razor'))).toBe(30);
   });
 });
