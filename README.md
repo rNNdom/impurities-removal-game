@@ -71,7 +71,7 @@ Pasarse de fuerza o afeitar a contrapelo irrita la piel y baja la calificación.
 
 ## Controles
 
-- Presionar y arrastrar: usar la herramienta. En dedos, extractor, aguja y pinzas, cuanto más se arrastra, más fuerza.
+- Presionar y arrastrar: usar la herramienta. En dedos, extractor, aguja y pinzas, arrastrar a la derecha da más fuerza y volver a la izquierda afloja, sin importar dónde se empezó.
 - Mover la vista sin perder el zoom: botón de flechas, botón derecho, espacio + arrastrar, teclas de flecha o dos dedos.
 - Girar la vista: botón de giro, arrastrar el fondo, botón central o Shift + flechas.
 - Rueda, pellizco o botones +/−: zoom hacia donde apuntas.

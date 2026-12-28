@@ -8,6 +8,7 @@ import { clientById, CLIENTS } from './clients';
 import type { Client, ClientId, Stars } from './contracts';
 import { anchor, diagnose, Game, Grip, hitDistance, isHair, LET_GO, suction, type Problem } from './game';
 import { clamp, distance } from './geometry';
+import { Pressure } from './pressure';
 import { Overlay, type Gauge } from './overlay';
 import { phaseOf } from './rares';
 import { Stage } from './scene/stage';
@@ -26,8 +27,6 @@ import { joinOptions } from './ui/text';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-/** Drag distance, in pixels, that goes from no force to full force. */
-const FULL_FORCE_PIXELS = 150;
 const PORTRAIT_SEED = 7;
 const STRIP_DRY_SECONDS = 2.2;
 /** Peeling faster than this hurts. */
@@ -350,6 +349,8 @@ let last: Point = { x: 0, y: 0 }; // face space, previous paint position
 let lastStamp = 0;
 let pressedAt: Point = { x: 0, y: 0 }; // screen space
 let grip: Grip | null = null;
+let pressure = new Pressure(0);
+let byTouch = false;
 let gripSeconds = 0;
 let gripMessage: { text: string; until: number } | null = null;
 let strip: {
@@ -444,6 +445,8 @@ function startGrip(p: Point): void {
   if (next.redundant) return tell(item);
   grip = next;
   gripSeconds = 0;
+  // A mouse can leave the window while pressed; a finger stops at the edge
+  pressure = new Pressure(cursor?.x ?? pressedAt.x, byTouch ? canvas.clientWidth - pressedAt.x : undefined);
   mode = 'grip';
   hideToast(); // the gauge does the talking now, and on short screens they overlap
   // Only from afar. Once zoomed in, the camera belongs to the player.
@@ -513,6 +516,7 @@ function release(): void {
 
 canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
+  byTouch = e.pointerType === 'touch';
   canvas.setPointerCapture(e.pointerId);
   const p = local(e);
   touches.set(e.pointerId, p);
@@ -626,11 +630,12 @@ function updateGrip(dt: number): Gauge | null {
   if (mode === 'grip' && tool.id === 'vacuum') slideVacuum();
   if (!grip || !cursor) return null;
   gripSeconds += dt;
-  const drag = { x: cursor.x - pressedAt.x, y: cursor.y - pressedAt.y };
-  // Suction builds up on its own; everything else is pushed or pulled by dragging.
+  pressure.move(cursor.x, dt);
+  const drag = { x: pressure.reach, y: cursor.y - pressedAt.y };
+  // Suction builds up on its own; everything else is pushed or pulled by dragging to the right.
   const force = tool.id === 'vacuum'
     ? suction(gripSeconds)
-    : clamp(Math.min(0.2, gripSeconds * 0.7) + Math.hypot(drag.x, drag.y) / FULL_FORCE_PIXELS, 0, 1.15);
+    : pressure.force;
   const { item } = grip;
   const event = grip.step(force, dt);
 
@@ -670,11 +675,11 @@ function updateGrip(dt: number): Gauge | null {
   const pulling = tool.id === 'tweezers';
   let tone: Gauge['tone'] = force < low ? 'low' : force > high ? 'high' : 'good';
   let label = {
-    low: tool.id === 'vacuum' ? 'Succionando…' : pulling ? 'Arrastra para tirar' : 'Arrastra para apretar',
+    low: tool.id === 'vacuum' ? 'Succionando…' : pulling ? 'Tira hacia la derecha →' : 'Aprieta hacia la derecha →',
     good: pulling ? 'Así, está saliendo' : 'Así, mantén',
-    high: tool.id === 'vacuum' ? '¡Suelta!' : '¡Afloja!',
+    high: tool.id === 'vacuum' ? '¡Suelta!' : '← ¡Afloja!',
   }[tone];
-  if (tool.id === 'needle' && tone === 'low') label = 'Arrastra suave';
+  if (tool.id === 'needle' && tone === 'low') label = 'Suave hacia la derecha →';
   if (grip.stuck && tone !== 'high') {
     tone = 'stuck';
     label = examine(item).advice;
