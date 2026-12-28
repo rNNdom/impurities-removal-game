@@ -3,17 +3,15 @@ import '@fontsource-variable/rubik';
 import './style.css';
 import './hub.css';
 import { Sound } from './audio';
-import { canServe, characterOf, clientOf, hubView, kindsOf, resumeCareer, settle, startVisit, upgradesOf } from './career';
+import { canServe, characterOf, clientOf, collect, endVisit, hubView, kindsOf, purchase, receiptOf, resumeCareer, startVisit, syncProfile } from './career';
 import { clientById, CLIENTS } from './clients';
-import type { ClientId, Profile } from './contracts';
-import { buy } from './economy';
+import type { ClientId, Stars } from './contracts';
 import { anchor, diagnose, Game, Grip, isHair, suction, type Problem } from './game';
 import { clamp, distance } from './geometry';
 import { Overlay, type Gauge } from './overlay';
-import { loadProfile, saveProfile } from './profile';
 import { Stage } from './scene/stage';
-import { isUnderStrip, stripPosition } from './strip';
-import { clearSave, loadSound, saveGame, saveSound } from './storage';
+import { isUnderStrip } from './strip';
+import { loadSound, saveGame, saveSound } from './storage';
 import { GOALS, labelOf, TOOLS, toolById, type Tool } from './tools';
 import type { GoalKind, Item, Point, ToolId } from './types';
 import { createCoinBadge } from './ui/coins';
@@ -35,6 +33,7 @@ const career = resumeCareer();
 let game = career.game ?? new Game(characterOf(CLIENTS[0]), PORTRAIT_SEED);
 let tool: Tool = TOOLS[0];
 const sound = new Sound();
+sound.enabled = loadSound();
 
 // --- Lobby -----------------------------------------------------------------
 const portraits = new Map<ClientId, string>();
@@ -47,24 +46,17 @@ let serve = (id: ClientId): void => void (requested = id);
 const hub = createHub(document.body, {
   onServe: (id) => serve(id),
   onBuy(id) {
-    const after = buy(latestProfile(), id);
-    if (!after) return;
-    career.profile = after;
-    saveProfile(after);
-    if (career.game) career.game.upgrades = upgradesOf(after);
+    purchase(career, id);
     refreshLobby();
   },
+  onSound: () => toggleSound(),
 }, (id) => icons.get(id) ?? null);
-const refreshLobby = () => hub.update(hubView(career, portraits));
-
-/** Another tab may have bought something or been paid meanwhile. */
-function latestProfile(): Profile {
-  return loadProfile() ?? career.profile;
-}
+const lobbyView = () => hubView(career, portraits, sound.enabled);
+const refreshLobby = () => hub.update(lobbyView());
 
 const app = $('app');
 app.inert = true;
-hub.show(hubView(career, portraits));
+hub.show(lobbyView());
 // Building the scene takes a moment: the lobby is painted first
 await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
 
@@ -91,7 +83,8 @@ function saveNow(): void {
   clearTimeout(saveTimer);
   saveTimer = 0;
   if (!career.game) return;
-  saveButton.textContent = saveGame(game) ? 'Guardado' : 'No se pudo guardar';
+  career.visitUnsaved = !saveGame(game);
+  saveButton.textContent = career.visitUnsaved ? 'No se pudo guardar' : 'Guardado';
 }
 
 function saveSoon(): void {
@@ -643,8 +636,7 @@ function updateStrip(dt: number): void {
 
   // Each plug comes out, stuck to the strip, as the peeling edge passes over its pore.
   const { at, peel, direction, seconds } = strip;
-  for (const item of game.stripCatch(at)) {
-    if (stripPosition(item, at, direction) > peel) continue;
+  for (const item of game.stripReleases(at, direction, peel)) {
     strip.caught++;
     game.clean(item, 'strip');
     navigator.vibrate?.(10);
@@ -773,7 +765,8 @@ function attach(): void {
     panelDirty = true;
     if (!celebrated && game.finished) {
       celebrated = true;
-      finish();
+      // Once the stroke that did it is over, which may still hurt the skin
+      queueMicrotask(finish);
     }
   };
   game.onHurt = (at) => {
@@ -788,6 +781,7 @@ function attach(): void {
 
 /** Drops whatever was half done with the hands: a grip, a strip, a highlight. */
 function letGo(): void {
+  cancelWaitingTouch();
   release();
   strip = null;
   highlight = null;
@@ -824,13 +818,13 @@ function openLobby(): void {
   saveNow();
   inLobby = true;
   app.inert = true;
-  hub.show(hubView(career, portraits));
+  hub.show(lobbyView());
   void drawPortraits();
 }
 
 function beginVisit(id: ClientId): void {
   clearTimeout(finishTimer);
-  career.profile = latestProfile();
+  syncProfile(career);
   if (!canServe(career.profile, clientById(id))) return refreshLobby();
   game = career.game = startVisit(career.profile, id);
   stage.home(true);
@@ -838,13 +832,11 @@ function beginVisit(id: ClientId): void {
   saveNow();
 }
 
-/** The client leaves. Whatever they owed is already in the profile. */
-function endVisit(): void {
+function closeVisit(): void {
   clearTimeout(finishTimer);
   clearTimeout(saveTimer);
   saveTimer = 0;
-  career.game = null;
-  clearSave();
+  endVisit(career);
 }
 
 serve = (id) => {
@@ -876,23 +868,25 @@ confirmDialog.addEventListener('close', () => {
 /** Everything is clean. The visit is paid right here, before any celebration: closing the page changes nothing. */
 function finish(): void {
   saveNow();
-  career.profile = settle(latestProfile(), game);
-  saveProfile(career.profile);
+  collect(career);
   sound.fanfare();
   stage.home();
   stage.celebrate();
   finishTimer = window.setTimeout(showFinish, 2000);
 }
 
+const RESULTS: Record<Stars, string> = { 3: '¡Piel impecable!', 2: '¡Buen trabajo!', 1: 'Cara limpia, piel resentida' };
+
 function showFinish(): void {
   clearTimeout(finishTimer);
   finishTimer = 0;
   release();
-  const receipt = career.profile.receipt!;
+  const receipt = receiptOf(career.profile, game)!;
   const { coins } = career.profile;
   const client = clientOf(game);
   const { total } = game.tally();
   const shaved = game.items.some((i) => i.kind === 'browcore' && i.hp <= 0);
+  $('finish-title').textContent = RESULTS[receipt.stars];
   $('finish-text').textContent =
     `Quitaste ${total} impurezas de la cara de ${client.name}` +
     (receipt.damage === 0 ? ' sin irritarla ni una vez.' : receipt.damage === 1 ? ' y la irritaste 1 vez.' : ` y la irritaste ${receipt.damage} veces.`) +
@@ -915,14 +909,14 @@ function showFinish(): void {
 finishDialog.addEventListener('close', () => {
   const { returnValue } = finishDialog;
   if (returnValue === 'ok' || (inLobby && returnValue !== 'admire')) {
-    endVisit();
+    closeVisit();
     openLobby();
   } else if (inLobby) enterGame();
 });
 
 $('lobby').addEventListener('click', () => {
   if (finishTimer) return showFinish(); // still celebrating
-  if (game.finished) endVisit();
+  if (game.finished) closeVisit();
   openLobby();
 });
 
@@ -979,10 +973,12 @@ function setSound(on: boolean): void {
   }
   soundButton.setAttribute('aria-pressed', String(on));
 }
-soundButton.addEventListener('click', () => {
+function toggleSound(): void {
   setSound(!sound.enabled);
   saveSound(sound.enabled);
-});
+  refreshLobby();
+}
+soundButton.addEventListener('click', toggleSound);
 
 // Mobile browsers may kill the page without warning once it is hidden.
 document.addEventListener('visibilitychange', () => {

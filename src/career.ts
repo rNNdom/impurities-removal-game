@@ -1,18 +1,22 @@
 import { characterById, type Character } from './character';
 import { clientById, CLIENTS } from './clients';
-import type { Client, ClientId, HubView, Profile, UpgradeId } from './contracts';
-import { clientsBefore, itemState, missingTools, payFor, recordVisit, SHOP } from './economy';
+import type { Client, ClientId, HubView, Profile, Receipt, UpgradeId } from './contracts';
+import { articlesFor, buy, clientsBefore, itemState, missingTools, payFor, recordVisit, SHOP } from './economy';
 import { Game } from './game';
 import { hasProfile, loadProfile, newProfile, saveProfile, veteranProfile } from './profile';
 import { randomSeed } from './rng';
 import { clearSave, hasSave, loadGame } from './storage';
-import { GOALS, toolById } from './tools';
+import { GOALS } from './tools';
 import type { GoalKind } from './types';
 
 /** What the player owns and the visit they have halfway, if any. */
 export interface Career {
   profile: Profile;
   game: Game | null;
+  /** The profile in memory is newer than the stored one, because the browser refused it. */
+  unsaved: boolean;
+  /** The same, for the visit. */
+  visitUnsaved: boolean;
 }
 
 export const characterOf = (client: Client): Character => characterById(client.characterId)!;
@@ -24,24 +28,66 @@ export const kindsOf = (character: Character): GoalKind[] =>
 
 export const upgradesOf = (profile: Profile): ReadonlySet<UpgradeId> => new Set(profile.upgrades);
 
+/** Enough to recognise a visit left open in another tab. */
+const RECEIPTS_KEPT = 20;
 const visitId = (game: Game) => `${game.character.id}:${game.seed}`;
-export const isPaid = (profile: Profile, game: Game): boolean => profile.receipt?.visit === visitId(game);
+export const receiptOf = (profile: Profile, game: Game): Receipt | undefined =>
+  profile.receipts.find((r) => r.visit === visitId(game));
 
 /**
  * The profile once a finished visit is paid for. The coins and the receipt live in the same record,
  * so however many times this runs, and wherever the page was closed, a visit pays once.
  */
 export function settle(profile: Profile, game: Game): Profile {
-  if (!game.finished || isPaid(profile, game)) return profile;
+  if (!game.finished || receiptOf(profile, game)) return profile;
   const client = clientOf(game);
   const { stars, damage } = game;
   const payment = payFor(client, stars, damage);
-  return { ...recordVisit(profile, client.id, stars, payment), receipt: { visit: visitId(game), stars, damage, payment } };
+  const receipt = { visit: visitId(game), stars, damage, payment };
+  return { ...recordVisit(profile, client.id, stars, payment), receipts: [receipt, ...profile.receipts].slice(0, RECEIPTS_KEPT) };
+}
+
+function store(career: Career, profile: Profile): void {
+  career.profile = profile;
+  career.unsaved = !saveProfile(profile);
+}
+
+/**
+ * Brings in what another tab may have earned or bought. Unless the last change could not be stored:
+ * then what is in memory is newer, and gets another chance to be saved.
+ */
+export function syncProfile(career: Career): void {
+  if (career.unsaved) store(career, career.profile);
+  else career.profile = loadProfile() ?? career.profile;
+}
+
+/** Buys an article, if it can be bought, and takes it to the visit in progress. */
+export function purchase(career: Career, item: string): void {
+  syncProfile(career);
+  const after = buy(career.profile, item);
+  if (after) store(career, after);
+  if (career.game) career.game.upgrades = upgradesOf(career.profile);
+}
+
+/** Pays for the current visit once it is finished. */
+export function collect(career: Career): void {
+  syncProfile(career);
+  const { profile, game } = career;
+  const after = game ? settle(profile, game) : profile;
+  if (after !== profile) store(career, after);
+}
+
+/** The client leaves. Whatever they owed is in the profile already. */
+export function endVisit(career: Career): void {
+  if (career.game) clearSave(career.game);
+  career.game = null;
+  career.visitUnsaved = false;
+  if (career.unsaved) syncProfile(career); // there may be room now
 }
 
 /**
  * Picks up where the browser left off. A finished visit comes back already paid for, so that its
- * result can still be shown; whoever shows it calls `clearSave` afterwards.
+ * result can still be shown; whoever shows it calls `endVisit` afterwards.
  */
 export function resumeCareer(): Career {
   let profile = loadProfile();
@@ -51,16 +97,16 @@ export function resumeCareer(): Career {
   profile ??= !isLost && hasSave() ? veteranProfile() : newProfile();
 
   let game = loadGame(upgradesOf(profile));
-  if (game && isPaid(profile, game) && !game.finished) {
+  if (game && receiptOf(profile, game) && !game.finished) {
     // The browser kept the payment but not the last strokes
-    clearSave();
+    clearSave(game);
     game = null;
   }
   // Losing the profile must not leave the visit without the tools to finish it
   if (game && isLost) profile.tools.push(...missingTools(kindsOf(game.character), profile.tools));
   const settled = game ? settle(profile, game) : profile;
-  if (isNew || settled !== profile) saveProfile(settled);
-  return { profile: settled, game };
+  const unsaved = (isNew || settled !== profile) && !saveProfile(settled);
+  return { profile: settled, game, unsaved, visitUnsaved: false };
 }
 
 /** A new face every time. */
@@ -71,17 +117,19 @@ export const startVisit = (profile: Profile, id: ClientId): Game =>
 export const canServe = (profile: Profile, client: Client): boolean =>
   !clientsBefore(profile, client).length && !missingTools(kindsOf(characterOf(client)), profile.tools).length;
 
-export function hubView({ profile, game }: Career, portraits: ReadonlyMap<ClientId, string>): HubView {
+export function hubView({ profile, game, unsaved, visitUnsaved }: Career, portraits: ReadonlyMap<ClientId, string>, sound = true): HubView {
   const current = game && clientOf(game).id;
   return {
     coins: profile.coins,
+    sound,
+    unsaved: unsaved || visitUnsaved,
     clients: CLIENTS.map((client) => {
       const { id, name, title, story, request, pay } = client;
       return {
         id, name, title, story, request, pay,
         visits: profile.visits[id]?.count ?? 0,
         bestStars: profile.visits[id]?.bestStars ?? null,
-        missing: missingTools(kindsOf(characterOf(client)), profile.tools).map((t) => toolById(t).name),
+        missing: articlesFor(missingTools(kindsOf(characterOf(client)), profile.tools)),
         waitingFor: clientsBefore(profile, client).map((c) => c.name),
         inProgress: id === current,
         portrait: portraits.get(id),
@@ -93,7 +141,7 @@ export function hubView({ profile, game }: Career, portraits: ReadonlyMap<Client
       return {
         id, name, description, price, state,
         kind: item.upgrades.length ? 'upgrade' as const : 'tool' as const,
-        lockedBy: state === 'locked' ? `Antes: ${item.requires.map((t) => toolById(t).name).join(' y ')}` : undefined,
+        lockedBy: state === 'locked' ? `Antes: ${articlesFor(item.requires).join(' y ')}` : undefined,
         icon: item.tools.at(-1) ?? item.requires[0],
       };
     }),

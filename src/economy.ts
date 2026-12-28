@@ -1,5 +1,6 @@
 import { CLIENTS } from './clients';
 import type { Client, ClientId, Payment, Profile, ShopCard, ShopItem, Stars } from './contracts';
+import { toolById } from './tools';
 import type { GoalKind, ToolId } from './types';
 
 export const STARTER_TOOLS: ToolId[] = ['brush', 'gauze', 'tweezers', 'needle', 'fingers'];
@@ -26,7 +27,7 @@ export const SHOP: ShopItem[] = [
   { id: 'strip-deep', name: 'Tira profunda', price: 300, tools: [], upgrades: ['strip-deep'], requires: ['strip'],
     description: 'La tira también saca los puntos negros profundos.' },
   { id: 'vacuum-double', name: 'Doble boquilla', price: 320, tools: [], upgrades: ['vacuum-double'], requires: ['vacuum'],
-    description: 'El aspirador saca también el punto negro más cercano.' },
+    description: 'Si hay otro punto negro cerca, el aspirador saca los dos a la vez.' },
 ];
 
 const PAY_SHARE: Record<Stars, number> = { 1: 0.5, 2: 0.8, 3: 1 };
@@ -73,6 +74,10 @@ export function missingTools(kinds: GoalKind[], owned: ToolId[]): ToolId[] {
       need(n.any.reduce((best, t) => (priceOf(t) < priceOf(best) ? t : best)));
   return [...missing];
 }
+
+/** What to buy to get these tools, under the names the shop uses. */
+export const articlesFor = (tools: ToolId[]): string[] =>
+  [...new Set(tools.map((tool) => SHOP.find((i) => i.tools.includes(tool))?.name ?? toolById(tool).name))];
 
 /** Clients to serve before this one comes in. */
 export function clientsBefore(profile: Profile, client: Client): Client[] {

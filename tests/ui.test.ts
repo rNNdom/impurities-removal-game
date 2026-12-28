@@ -6,7 +6,7 @@ const client = (id: ClientCard['id'], name: string, missing: string[]): ClientCa
   ({ id, name, title: '', story: '', request: '', pay: 1, visits: 0, bestStars: null, missing, waitingFor: [], inProgress: false });
 const item = (id: string, name: string, state: ShopCard['state']): ShopCard =>
   ({ id, name, description: '', price: 1, kind: 'tool', state, icon: 'brush' });
-const view = (clients: ClientCard[], shop: ShopCard[]): HubView => ({ coins: 0, clients, shop });
+const view = (clients: ClientCard[], shop: ShopCard[]): HubView => ({ coins: 0, clients, shop, sound: true, unsaved: false });
 
 describe('interface texts', () => {
   it('groups thousands without dots or commas', () => {

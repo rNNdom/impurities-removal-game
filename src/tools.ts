@@ -46,7 +46,7 @@ const UPGRADED: Record<UpgradeId, { tool: ToolId; name: string; hint: string }> 
   'tweezers-firm': { tool: 'tweezers', name: 'Pinzas firmes', hint: 'Agarra y tira: el pelo ya no se corta, ni aunque te pases de fuerza.' },
   'razor-wide': { tool: 'razor', name: 'Navaja ancha', hint: 'Pasadas lentas hacia abajo, siempre con espuma. Abarca más y se llena más despacio.' },
   'strip-deep': { tool: 'strip', name: 'Tira profunda', hint: 'Pégala, espera a que seque y arrástrala: se lleva también los profundos.' },
-  'vacuum-double': { tool: 'vacuum', name: 'Doble boquilla', hint: 'Mantén y desliza: los puntos negros salen de dos en dos.' },
+  'vacuum-double': { tool: 'vacuum', name: 'Doble boquilla', hint: 'Mantén y desliza: si hay otro punto negro cerca, salen los dos.' },
 };
 
 /** Name and hint of a tool with the upgrades the player owns. */

@@ -33,13 +33,13 @@ describe('profile', () => {
     expect(loadProfile()).toEqual(profile);
   });
 
-  it('keeps the receipt only when it makes sense', () => {
+  it('keeps only the receipts that make sense', () => {
     const receipt = { visit: 'nico:1', stars: 3 as const, damage: 0, payment: { base: 60, tip: 12, total: 72 } };
-    store({ receipt });
-    expect(loadProfile()!.receipt).toEqual(receipt);
-    for (const bad of [7, {}, { ...receipt, stars: 4 }, { ...receipt, payment: null }, { ...receipt, payment: { base: 1 } }]) {
-      store({ receipt: bad });
-      expect(loadProfile()!.receipt).toBeNull();
+    store({ receipts: 7 });
+    expect(loadProfile()!.receipts).toEqual([]);
+    for (const bad of [null, 7, {}, { ...receipt, stars: 4 }, { ...receipt, payment: null }, { ...receipt, payment: { base: 1 } }]) {
+      store({ receipts: [bad, receipt] });
+      expect(loadProfile()!.receipts).toEqual([receipt]);
     }
   });
 

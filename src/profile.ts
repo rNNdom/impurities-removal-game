@@ -16,7 +16,7 @@ export const newProfile = (): Profile => ({
   upgrades: [],
   visits: {},
   veteran: false,
-  receipt: null,
+  receipts: [],
 });
 
 /** For whoever was already playing before the shop existed: they keep every tool they had, and nobody is off limits. */
@@ -63,7 +63,7 @@ export function loadProfile(): Profile | null {
       upgrades: ALL_UPGRADES.filter((u) => saved.upgrades.includes(u)),
       visits,
       veteran: saved.veteran === true,
-      receipt: readReceipt(saved.receipt),
+      receipts: Array.isArray(saved.receipts) ? saved.receipts.map(readReceipt).filter((r) => r !== null) : [],
     };
   } catch {
     return null;

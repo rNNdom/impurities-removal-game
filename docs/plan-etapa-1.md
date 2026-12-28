@@ -10,7 +10,7 @@ Ciclo que se busca: **atender, cobrar, mejorar, atender a alguien más difícil*
 - No se atiende a un cliente si falta una herramienta necesaria; la tarjeta dice cuál.
 - Nunca se puede quedar atascado: Nico y Marta siempre se completan con el set inicial.
 - Don Popi se abre después de completar al menos una visita con cada uno de los otros cuatro, además de tener las herramientas. Su ficha dice a quién falta atender. No aplica a quien ya jugaba antes de la etapa 1 ni a una visita en curso.
-- Cada visita se cobra una sola vez, al quedar limpia la cara. El recibo se guarda junto con las monedas, así que recargar no repite ni pierde el cobro.
+- Cada visita se cobra una sola vez, al quedar limpia la cara. Los últimos recibos se guardan junto con las monedas, así que recargar no repite ni pierde el cobro.
 - Quien tenga `popina:save` y no `popina:profile` conserva todas las herramientas, con 0 monedas.
 - Solo hay una visita en curso. Atender a otro cliente pide confirmar que se pierde el avance.
 
@@ -38,7 +38,7 @@ Ciclo que se busca: **atender, cobrar, mejorar, atender a alguien más difícil*
 | Pinzas firmes | `tweezers-firm`: el pelo ya no se corta por exceso de fuerza | 180 | Pinzas |
 | Navaja ancha | `razor-wide`: 50% más ancha y se llena a la mitad de velocidad | 220 | Navaja |
 | Tira profunda | `strip-deep`: también saca los profundos | 300 | Tira |
-| Doble boquilla | `vacuum-double`: saca también el punto negro más cercano | 320 | Aspirador |
+| Doble boquilla | `vacuum-double`: saca también el punto negro más cercano, si hay otro a poca distancia | 320 | Aspirador |
 
 ## Quién necesita qué
 

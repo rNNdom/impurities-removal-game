@@ -32,6 +32,12 @@ export const lockIcon = () => svg('0 0 24 24', 'hub-glyph',
 export const checkIcon = () => svg('0 0 24 24', 'hub-glyph',
   '<path d="M5 12.5l4.8 4.8L19.5 7" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>');
 
+/** The waves only show while it is on: see hub.css. */
+export const soundIcon = () => svg('0 0 24 24', 'hub-speaker',
+  '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>' +
+  '<path class="on" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>' +
+  '<path class="off" d="M16 9.5l5 5M21 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>');
+
 export function starRow(stars: number, className = ''): HTMLElement {
   return h('span', { class: `stars ${className}`.trim(), role: 'img', 'aria-label': `${stars} de 3 estrellas` },
     '★'.repeat(stars) + '☆'.repeat(3 - stars));

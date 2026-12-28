@@ -2,7 +2,7 @@ import type { Character } from './character';
 import type { Stars, UpgradeId } from './contracts';
 import { generateItems } from './generate';
 import { clamp, distance, distanceToSegment, lerp } from './geometry';
-import { isUnderStrip } from './strip';
+import { isUnderStrip, stripPosition } from './strip';
 import { TECHNIQUES, type Technique, type Tool } from './tools';
 import type { GoalKind, Item, Kind, Point, ToolId } from './types';
 
@@ -310,6 +310,16 @@ export class Game {
         i.kind !== 'browcore' &&
         distance(i, spot) < HYDRATION_CLEARANCE + (i.kind === 'dust' ? i.r * 0.5 : 0),
     );
+  }
+
+  /**
+   * What the strip pulls out once peeled this far. Whatever would finish the visit waits until the strip
+   * is completely off: only then is it known whether it was torn too fast.
+   */
+  stripReleases(at: Point, direction: number, peel: number): Item[] {
+    const out = this.stripCatch(at).filter((i) => stripPosition(i, at, direction) <= peel);
+    const { done, total } = this.tally();
+    return peel < 1 && done + out.length === total ? out.slice(1) : out;
   }
 
   /** Blackheads a pore strip placed here would take: only shallow ones, unless it is the deep strip. */

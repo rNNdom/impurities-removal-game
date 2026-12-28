@@ -50,7 +50,14 @@
   padding: max(12px, env(safe-area-inset-top)) max(28px, env(safe-area-inset-right)) 12px max(28px, env(safe-area-inset-left));
   background: var(--paper);
 }
-.hub-header .pay-badge { margin-left: auto; }
+.hub-sound { margin-left: auto; width: 44px; padding: 0; background: transparent; }
+.hub-sound:hover { background: #e3efe9; }
+.hub-header .pay-badge { margin-left: -16px; }
+.hub-speaker { display: block; width: 26px; height: 26px; margin: auto; }
+.hub-sound[aria-pressed='true'] .off, .hub-sound[aria-pressed='false'] .on { display: none; }
+.hub-warning { flex: none; padding: 8px 16px; background: #f9dfa4; font-weight: 500; text-align: center; }
+/* Kept in the page while empty so that screen readers announce what comes in */
+.hub-warning:empty { padding: 0; }
 .hub-nav { display: flex; gap: 4px; }
 .hub-nav button { background: transparent; padding-inline: 18px; }
 .hub-nav button:hover { background: #e3efe9; }
@@ -333,6 +340,7 @@
 @media (max-width: 700px) {
   .hub-header { gap: 8px; padding-inline: 14px; padding-block: max(8px, env(safe-area-inset-top)) 8px; }
   .hub-nav button { padding-inline: 11px; }
+  .hub-header .pay-badge { margin-left: 0; }
   .pay-badge { font-size: 1rem; padding: 6px 11px 6px 7px; gap: 5px; }
   .hub-view h2 { font-size: 1.55rem; }
 

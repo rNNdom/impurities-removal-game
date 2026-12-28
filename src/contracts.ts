@@ -60,8 +60,8 @@ export interface Profile {
   visits: Partial<Record<ClientId, { count: number; bestStars: Stars }>>;
   /** Was already playing before clients had to be unlocked. */
   veteran: boolean;
-  /** Of the last visit paid for. */
-  receipt: Receipt | null;
+  /** Of the latest visits paid for, newest first. */
+  receipts: Receipt[];
 }
 
 /** Everything the lobby shows, already worked out: the interface holds no game rules. */
@@ -69,6 +69,9 @@ export interface HubView {
   coins: number;
   clients: ClientCard[];
   shop: ShopCard[];
+  sound: boolean;
+  /** The browser refuses to store: whatever is earned from here on goes away with the page. */
+  unsaved: boolean;
 }
 
 export interface ClientCard {
@@ -80,7 +83,7 @@ export interface ClientCard {
   pay: number;
   visits: number;
   bestStars: Stars | null;
-  /** Names of the tools still missing. Empty when the client can be served. */
+  /** Names of the shop articles still missing. Empty when the client can be served. */
   missing: string[];
   /** Names of whoever has to be served first. Empty for everyone who can come in already. */
   waitingFor: string[];
@@ -106,6 +109,7 @@ export interface ShopCard {
 export interface HubHandlers {
   onServe: (client: ClientId) => void;
   onBuy: (item: string) => void;
+  onSound: () => void;
 }
 
 export interface Hub {

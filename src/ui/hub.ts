@@ -1,6 +1,6 @@
 import type { ClientId, Hub, HubHandlers, HubView } from '../contracts';
 import { createCoinBadge } from './coins';
-import { h } from './dom';
+import { h, soundIcon } from './dom';
 import { createRoom } from './room';
 import { createShop, type IconSource } from './shop';
 import { joinNames, purchaseChanges } from './text';
@@ -29,7 +29,11 @@ export function createHub(root: HTMLElement, handlers: HubHandlers, icon?: IconS
   const header = h('header', { class: 'hub-header' },
     h('h1', {}, 'Popina'),
     h('nav', { class: 'hub-nav', 'aria-label': 'Secciones' }, roomButton, shopButton));
+  const soundButton = h('button', { type: 'button', class: 'hub-sound', 'aria-label': 'Sonido', title: 'Sonido' }, soundIcon());
+  soundButton.addEventListener('click', handlers.onSound);
+  header.append(soundButton);
   const badge = createCoinBadge(header);
+  const warning = h('p', { class: 'hub-warning', role: 'status' });
 
   const roomTitle = h('h2', { tabindex: -1 }, '¿A quién atiendes hoy?');
   const roomView = h('section', { class: 'hub-view hub-room', 'aria-label': 'Sala de espera' }, roomTitle);
@@ -38,7 +42,7 @@ export function createHub(root: HTMLElement, handlers: HubHandlers, icon?: IconS
   const shopView = h('section', { class: 'hub-view hub-shop', 'aria-label': 'Tienda', hidden: true },
     h('div', { class: 'hub-intro' }, shopTitle, shopNote));
   const notice = h('p', { class: 'hub-notice', role: 'status' });
-  const element = h('div', { class: 'hub', hidden: true }, header, roomView, shopView, notice);
+  const element = h('div', { class: 'hub', hidden: true }, header, warning, roomView, shopView, notice);
 
   const room = createRoom(roomView, {
     select(id) {
@@ -78,6 +82,9 @@ export function createHub(root: HTMLElement, handlers: HubHandlers, icon?: IconS
     if (!view) return;
     const client = view.clients.find((c) => c.id === selected);
     badge.set(view.coins);
+    soundButton.setAttribute('aria-pressed', String(view.sound));
+    const text = view.unsaved ? 'Tu navegador no está guardando la partida: si cierras la página, perderás lo que ganes.' : '';
+    if (warning.textContent !== text) warning.textContent = text;
     room.update(view.clients, selected);
     shop.update(view.shop, view.coins);
     shopNote.textContent = client?.missing.length

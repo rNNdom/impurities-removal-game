@@ -1,7 +1,7 @@
 /**
  * Fake data for ui-demo.html, never part of the game. Options in the URL:
  * `coins=12345` balance, `icons=0` without drawn tools, `long` very long texts,
- * `portraits=0` without the sample portrait, `tip=0` payment without a tip.
+ * `unsaved` warning that nothing is being stored, `portraits=0` without the sample portrait, `tip=0` payment without a tip.
  */
 import '@fontsource/bagel-fat-one/latin-400.css';
 import '@fontsource-variable/rubik';
@@ -64,10 +64,13 @@ let current: ClientId | null = 'marta';
 const tools = new Set<ToolId>(['brush', 'gauze', 'tweezers', 'needle', 'fingers', 'roller']);
 const bought = new Set(['roller']);
 let portrait: string | undefined;
+let sound = true;
 
 function view(): HubView {
   return {
     coins,
+    sound,
+    unsaved: options.has('unsaved'),
     clients: people.map(({ needs, ...person }) => ({
       ...person,
       missing: needs.filter((t) => !tools.has(t)).map((t) => toolById(t).name),
@@ -119,6 +122,10 @@ const hub = createHub(document.body, {
     coins -= item.price;
     bought.add(id);
     item.tools.forEach((t) => tools.add(t));
+    hub.update(view());
+  },
+  onSound() {
+    sound = !sound;
     hub.update(view());
   },
 }, (tool) => icons.get(tool) ?? null);

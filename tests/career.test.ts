@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { canServe, characterOf, hubView, isPaid, kindsOf, resumeCareer, settle, startVisit } from '../src/career';
+import { canServe, characterOf, collect, endVisit, hubView, kindsOf, purchase, receiptOf, resumeCareer, settle, startVisit, syncProfile, type Career } from '../src/career';
 import { DON_POPI } from '../src/character';
 import { clientById, CLIENTS } from '../src/clients';
-import type { ClientId, Profile } from '../src/contracts';
+import type { ClientId, HubView, Profile } from '../src/contracts';
 import { missingTools, payFor, recordVisit, STARTER_TOOLS } from '../src/economy';
 import { diagnose, Game } from '../src/game';
 import { loadProfile, newProfile, saveProfile, veteranProfile } from '../src/profile';
@@ -24,11 +24,12 @@ beforeEach(() => {
   });
 });
 
+const careerWith = (profile: Profile, game: Game | null = null): Career => ({ profile, game, unsaved: false, visitUnsaved: false });
 const wipe = (game: Game, keep = 0) => game.items.filter((i) => i.kind !== 'browcore').slice(keep).forEach((i) => (i.hp = 0));
 const visited = (profile: Profile, ids: ClientId[]) =>
   ids.reduce((p, id) => recordVisit(p, id, 1, payFor(clientById(id), 1, 20)), profile);
 const card = (profile: Profile, id: ClientId, game: Game | null = null) =>
-  hubView({ profile, game }, NOBODY).clients.find((c) => c.id === id)!;
+  hubView(careerWith(profile, game), NOBODY).clients.find((c) => c.id === id)!;
 
 describe('the starter set', () => {
   it('cleans everything the real Nico and Marta bring', () => {
@@ -73,7 +74,7 @@ describe('Don Popi', () => {
 
   it('still needs the tools', () => {
     const profile = visited(newProfile(), others.map((c) => c.id));
-    expect(card(profile, 'don-popi')).toMatchObject({ waitingFor: [], missing: ['Espuma', 'Navaja', 'Crema'] });
+    expect(card(profile, 'don-popi')).toMatchObject({ waitingFor: [], missing: ['Kit de afeitado', 'Crema'] });
     expect(canServe(profile, clientById('don-popi'))).toBe(false);
   });
 
@@ -91,11 +92,11 @@ describe('payment', () => {
     wipe(game);
     const once = settle(newProfile(), game);
     expect(once).toMatchObject({ coins: 72, visits: { nico: { count: 1, bestStars: 3 } } });
-    expect(isPaid(once, game)).toBe(true);
+    expect(receiptOf(once, game)).toBeDefined();
     expect(settle(once, game)).toBe(once);
     // What happens to the skin afterwards no longer counts
     game.damage = 40;
-    expect(settle(once, game).receipt).toMatchObject({ damage: 0, payment: { total: 72 } });
+    expect(receiptOf(settle(once, game), game)).toMatchObject({ damage: 0, payment: { total: 72 } });
   });
 
   it('does not pay for a visit that is not finished', () => {
@@ -126,8 +127,8 @@ describe('payment', () => {
     expect(first.game?.finished).toBe(true);
     // Closed again, now with the result open
     for (let i = 0; i < 3; i++) expect(resumeCareer().profile).toEqual(first.profile);
-    clearSave();
-    expect(resumeCareer()).toEqual({ profile: first.profile, game: null });
+    clearSave(game);
+    expect(resumeCareer()).toEqual(careerWith(first.profile));
   });
 
   it('is not repeated when only the last strokes were lost', () => {
@@ -140,6 +141,101 @@ describe('payment', () => {
     expect(back.game).toBeNull();
     expect(back.profile.coins).toBe(72);
     expect(data.has(SAVE)).toBe(false);
+  });
+});
+
+describe('when the browser stops storing', () => {
+  const block = (blocked: boolean) =>
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        if (blocked) throw new Error('QuotaExceededError');
+        data.set(k, v);
+      },
+      removeItem: (k: string) => void data.delete(k),
+    });
+  const warned = (career: Career): HubView['unsaved'] => hubView(career, NOBODY).unsaved;
+
+  it('keeps what was earned, lets it be spent and saves it as soon as it can', () => {
+    saveProfile({ ...newProfile(), coins: 20 });
+    const career = resumeCareer();
+    career.game = startVisit(career.profile, 'nico');
+    block(true);
+    wipe(career.game);
+    collect(career);
+    expect(career.profile.coins).toBe(92);
+    expect(warned(career)).toBe(true);
+    endVisit(career);
+    syncProfile(career);
+    expect(career.profile.coins).toBe(92);
+    purchase(career, 'trimmer');
+    expect(career.profile).toMatchObject({ coins: 22 });
+    expect(career.profile.tools).toContain('trimmer');
+
+    expect(loadProfile()!.coins).toBe(20);
+    block(false);
+    syncProfile(career);
+    expect(loadProfile()).toMatchObject({ coins: 22 });
+    expect(warned(career)).toBe(false);
+  });
+
+  it('warns when only the visit is refused', () => {
+    expect(warned({ ...careerWith(newProfile()), visitUnsaved: true })).toBe(true);
+    expect(warned(careerWith(newProfile()))).toBe(false);
+  });
+});
+
+describe('two tabs', () => {
+  it('pay a shared visit once, even with another one in between', () => {
+    saveProfile(newProfile());
+    const nico = startVisit(newProfile(), 'nico');
+    saveGame(nico);
+    const [a, b] = [resumeCareer(), resumeCareer()];
+    const finish = (career: Career) => {
+      wipe(career.game!);
+      collect(career);
+    };
+    finish(a);
+    endVisit(a);
+    a.game = startVisit(a.profile, 'marta');
+    finish(a);
+    expect(a.profile.coins).toBe(168);
+    finish(b);
+    expect(b.profile.coins).toBe(168);
+    expect(b.profile.visits.nico!.count).toBe(1);
+    expect(receiptOf(b.profile, b.game!)!.payment.total).toBe(72);
+  });
+
+  it('do not delete the visit of each other', () => {
+    saveProfile(newProfile());
+    const b = careerWith(newProfile(), startVisit(newProfile(), 'nico'));
+    saveGame(b.game!);
+    const marta = startVisit(newProfile(), 'marta');
+    saveGame(marta);
+    endVisit(b);
+    expect(resumeCareer().game!.seed).toBe(marta.seed);
+    clearSave(marta);
+    expect(data.has(SAVE)).toBe(false);
+  });
+
+  it('see what the other bought', () => {
+    saveProfile({ ...newProfile(), coins: 100 });
+    const [a, b] = [resumeCareer(), resumeCareer()];
+    purchase(a, 'trimmer');
+    purchase(b, 'trimmer');
+    expect(b.profile.coins).toBe(30);
+  });
+
+  it('remember only a handful of receipts', () => {
+    let profile = newProfile();
+    for (let i = 0; i < 25; i++) {
+      const game = startVisit(profile, 'nico');
+      wipe(game);
+      profile = settle(profile, game);
+    }
+    expect(profile.receipts).toHaveLength(20);
+    saveProfile(profile);
+    expect(loadProfile()).toMatchObject({ coins: 25 * 72, receipts: profile.receipts });
   });
 });
 
@@ -184,12 +280,12 @@ describe('coming back', () => {
 
   it('is a veteran even when the old visit can no longer be read', () => {
     data.set(SAVE, '{"version":2,"hp":[1]}');
-    expect(resumeCareer()).toEqual({ profile: veteranProfile(), game: null });
+    expect(resumeCareer()).toEqual(careerWith(veteranProfile()));
   });
 
   it('starts over with a corrupt profile, but keeps the visit and what it needs', () => {
     data.set(PROFILE, '{oops');
-    expect(resumeCareer()).toEqual({ profile: newProfile(), game: null });
+    expect(resumeCareer()).toEqual(careerWith(newProfile()));
     data.set(PROFILE, '{oops');
     saveGame(new Game(characterOf(clientById('tomas')), 5));
     const { profile, game } = resumeCareer();
@@ -208,15 +304,22 @@ describe('coming back', () => {
       throw new Error('blocked');
     };
     vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked, removeItem: blocked });
-    expect(resumeCareer()).toEqual({ profile: newProfile(), game: null });
-    expect(clearSave).not.toThrow();
+    expect(resumeCareer()).toEqual({ ...careerWith(newProfile()), unsaved: true });
+    expect(() => clearSave(startVisit(newProfile(), 'nico'))).not.toThrow();
   });
 });
 
 describe('lobby', () => {
+  it('asks for things by the name they are sold under', () => {
+    const { clients, shop } = hubView(careerWith(newProfile()), NOBODY);
+    for (const name of clients.flatMap((c) => c.missing)) expect(shop.map((i) => i.name)).toContain(name);
+    expect(clients.find((c) => c.id === 'tomas')!.missing).toEqual(['Kit de afeitado']);
+  });
+
   it('lists the shop with what each article needs first', () => {
-    const { shop } = hubView({ profile: newProfile(), game: null }, NOBODY);
+    const { shop } = hubView(careerWith(newProfile()), NOBODY);
     expect(shop.find((i) => i.id === 'vacuum-double')).toMatchObject({ kind: 'upgrade', state: 'locked', lockedBy: 'Antes: Aspirador', icon: 'vacuum' });
+    expect(shop.find((i) => i.id === 'razor-wide')!.lockedBy).toBe('Antes: Kit de afeitado');
     expect(shop.find((i) => i.id === 'shaving-kit')).toMatchObject({ kind: 'tool', state: 'unaffordable', icon: 'razor' });
   });
 });

@@ -47,11 +47,13 @@ export function hasSave(): boolean {
   }
 }
 
-export function clearSave(): void {
+/** Forgets this visit. What another tab may have stored meanwhile stays. */
+export function clearSave(game: Game): void {
   try {
-    localStorage.removeItem(SAVE_KEY);
+    const save = JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null') as Save | null;
+    if (save?.character === game.character.id && save.seed === game.seed) localStorage.removeItem(SAVE_KEY);
   } catch {
-    // Nothing was stored either
+    // Blocked or unreadable: nothing of this visit is in there
   }
 }
 

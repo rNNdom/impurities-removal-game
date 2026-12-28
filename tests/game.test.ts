@@ -337,3 +337,33 @@ describe('tool labels', () => {
     expect(firm.hint).toContain('ya no se corta');
   });
 });
+
+describe('peeling a strip', () => {
+  const at = { x: 500, y: 600 };
+  /** Three shallow blackheads under the strip, from left to right, and nothing else left. */
+  const face = () => {
+    const game = new Game(DON_POPI, 4);
+    game.items.forEach((i) => (i.hp = 0));
+    const pores = game.items.filter((i) => i.kind === 'blackhead').slice(0, 3);
+    pores.forEach((i, k) => Object.assign(i, { hp: 1, seed: 0.1, x: at.x - 40 + k * 40, y: at.y }));
+    return { game, pores };
+  };
+
+  it('lets go of each one as the edge passes, but the one that ends the visit only when it is off', () => {
+    const { game, pores } = face();
+    const pull = (peel: number) => game.stripReleases(at, 1, peel).map((i) => (game.clean(i, 'strip'), i));
+    expect(pull(0.3)).toEqual([pores[0]]);
+    expect(pull(0.6)).toEqual([pores[1]]);
+    expect(pull(0.99)).toEqual([]);
+    expect(game.finished).toBe(false);
+    expect(pull(1)).toEqual([pores[2]]);
+    expect(game.finished).toBe(true);
+  });
+
+  it('holds one back even when all come out at once, and none while something else is left', () => {
+    const { game } = face();
+    expect(game.stripReleases(at, 1, 0.95)).toHaveLength(2);
+    game.items.find((i) => i.kind === 'pimple')!.hp = 1;
+    expect(game.stripReleases(at, 1, 0.95)).toHaveLength(3);
+  });
+});
