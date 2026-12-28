@@ -1,0 +1,103 @@
+import type { Client, ClientId, Payment, Profile, ShopCard, ShopItem, Stars } from './contracts';
+import type { GoalKind, ToolId } from './types';
+
+export const STARTER_TOOLS: ToolId[] = ['brush', 'gauze', 'tweezers', 'needle', 'fingers'];
+
+export const SHOP: ShopItem[] = [
+  { id: 'trimmer', name: 'Recortador', price: 70, tools: ['trimmer'], upgrades: [], requires: [],
+    description: 'Despeja narices y orejas en un par de pasadas.' },
+  { id: 'roller', name: 'Rodillo frío', price: 60, tools: ['roller'], upgrades: [], requires: [],
+    description: 'Calma la piel irritada. No recupera estrellas, pero sí la dignidad.' },
+  { id: 'cream', name: 'Crema', price: 90, tools: ['cream'], upgrades: [], requires: [],
+    description: 'Hidrata las zonas secas, siempre sobre piel limpia.' },
+  { id: 'extractor', name: 'Extractor', price: 100, tools: ['extractor'], upgrades: [], requires: [],
+    description: 'Más lento que los dedos, pero mucho más amable con la piel.' },
+  { id: 'shaving-kit', name: 'Kit de afeitado', price: 130, tools: ['foam', 'razor'], upgrades: [], requires: [],
+    description: 'Espuma y navaja para barbas y bigotes.' },
+  { id: 'strip', name: 'Tira de poros', price: 160, tools: ['strip'], upgrades: [], requires: [],
+    description: 'Se pega, se seca y se lleva los puntos negros superficiales.' },
+  { id: 'vacuum', name: 'Aspirador', price: 180, tools: ['vacuum'], upgrades: [], requires: [],
+    description: 'Saca puntos negros de poro en poro, sin apretar.' },
+  { id: 'tweezers-firm', name: 'Pinzas firmes', price: 180, tools: [], upgrades: ['tweezers-firm'], requires: ['tweezers'],
+    description: 'El pelo ya no se corta aunque tires demasiado fuerte.' },
+  { id: 'razor-wide', name: 'Navaja ancha', price: 220, tools: [], upgrades: ['razor-wide'], requires: ['razor'],
+    description: 'Una hoja 50% más ancha que se llena a la mitad de velocidad.' },
+  { id: 'strip-deep', name: 'Tira profunda', price: 300, tools: [], upgrades: ['strip-deep'], requires: ['strip'],
+    description: 'La tira también saca los puntos negros profundos.' },
+  { id: 'vacuum-double', name: 'Doble boquilla', price: 320, tools: [], upgrades: ['vacuum-double'], requires: ['vacuum'],
+    description: 'El aspirador saca también el punto negro más cercano.' },
+];
+
+const PAY_SHARE: Record<Stars, number> = { 1: 0.5, 2: 0.8, 3: 1 };
+const TIP_SHARE = 0.2;
+
+/** `damage` is how many times the skin was hurt: the tip is only for a visit without a single one. */
+export function payFor(client: Client, stars: Stars, damage: number): Payment {
+  const base = Math.round(client.pay * PAY_SHARE[stars]);
+  const tip = damage === 0 ? Math.round(client.pay * TIP_SHARE) : 0;
+  return { base, tip, total: base + tip };
+}
+
+/** `all` tools are needed together; from `any`, one is enough. */
+const NEEDS: Record<GoalKind, { all: ToolId[] } | { any: ToolId[] }> = {
+  dust: { all: ['brush'] },
+  crust: { all: ['gauze'] },
+  grime: { all: ['gauze'] },
+  beard: { all: ['foam', 'razor'] },
+  mustache: { all: ['foam', 'razor'] },
+  brow: { all: ['tweezers'] },
+  nose: { any: ['trimmer', 'tweezers'] },
+  ear: { any: ['trimmer', 'tweezers'] },
+  ingrown: { all: ['needle', 'tweezers'] },
+  pimple: { all: ['needle', 'fingers'] },
+  blackhead: { any: ['fingers', 'extractor', 'vacuum'] },
+  hydration: { all: ['cream'] },
+};
+
+/** Infinity for tools the shop does not sell. */
+const priceOf = (tool: ToolId) => Math.min(...SHOP.filter((i) => i.tools.includes(tool)).map((i) => i.price));
+
+/** Tools still needed to clean all these kinds. When several would do, suggests only the cheapest. */
+export function missingTools(kinds: GoalKind[], owned: ToolId[]): ToolId[] {
+  const have = new Set(owned);
+  const missing = new Set<ToolId>();
+  const need = (tool: ToolId) => {
+    if (!have.has(tool)) missing.add(tool);
+  };
+  const needs = kinds.map((kind) => NEEDS[kind]);
+  for (const n of needs) if ('all' in n) n.all.forEach(need);
+  // Alternatives go last: something already on the list may cover them.
+  for (const n of needs)
+    if ('any' in n && !n.any.some((t) => have.has(t) || missing.has(t)))
+      need(n.any.reduce((best, t) => (priceOf(t) < priceOf(best) ? t : best)));
+  return [...missing];
+}
+
+export function itemState(profile: Profile, item: ShopItem): ShopCard['state'] {
+  const has = item.tools.every((t) => profile.tools.includes(t)) && item.upgrades.every((u) => profile.upgrades.includes(u));
+  if (has) return 'owned';
+  if (!item.requires.every((t) => profile.tools.includes(t))) return 'locked';
+  return profile.coins >= item.price ? 'available' : 'unaffordable';
+}
+
+/** The profile after the purchase, or null when it cannot be made. */
+export function buy(profile: Profile, itemId: string): Profile | null {
+  const item = SHOP.find((i) => i.id === itemId);
+  if (!item || itemState(profile, item) !== 'available') return null;
+  return {
+    ...profile,
+    coins: profile.coins - item.price,
+    tools: [...new Set([...profile.tools, ...item.tools])],
+    upgrades: [...new Set([...profile.upgrades, ...item.upgrades])],
+  };
+}
+
+export function recordVisit(profile: Profile, clientId: ClientId, stars: Stars, payment: Payment): Profile {
+  const before = profile.visits[clientId];
+  const bestStars = before && before.bestStars > stars ? before.bestStars : stars;
+  return {
+    ...profile,
+    coins: profile.coins + payment.total,
+    visits: { ...profile.visits, [clientId]: { count: (before?.count ?? 0) + 1, bestStars } },
+  };
+}

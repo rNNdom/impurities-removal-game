@@ -1,0 +1,72 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { payFor, recordVisit, STARTER_TOOLS } from '../src/economy';
+import { CLIENTS } from '../src/clients';
+import { loadProfile, newProfile, saveProfile, veteranProfile } from '../src/profile';
+import { TOOLS } from '../src/tools';
+
+const KEY = 'popina:profile';
+
+describe('profile', () => {
+  let data: Map<string, string>;
+  beforeEach(() => {
+    data = new Map();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, v),
+    });
+  });
+  const store = (changes: object) => data.set(KEY, JSON.stringify({ ...newProfile(), ...changes }));
+
+  it('starts with the starter set and no coins', () => {
+    expect(newProfile()).toMatchObject({ coins: 0, tools: STARTER_TOOLS, upgrades: [], visits: {} });
+    newProfile().tools.push('vacuum');
+    expect(newProfile().tools).toEqual(STARTER_TOOLS);
+  });
+
+  it('veterans keep every tool, without upgrades', () => {
+    expect(veteranProfile()).toMatchObject({ coins: 0, tools: TOOLS.map((t) => t.id), upgrades: [], visits: {} });
+  });
+
+  it('comes back as it was saved', () => {
+    const profile = recordVisit({ ...veteranProfile(), upgrades: ['razor-wide'] }, 'nico', 2, payFor(CLIENTS[0], 2, 8));
+    expect(saveProfile(profile)).toBe(true);
+    expect(loadProfile()).toEqual(profile);
+  });
+
+  it('ignores missing, corrupt or outdated profiles', () => {
+    expect(loadProfile()).toBeNull();
+    for (const text of ['{oops', 'null', '7', '"hi"', '[]', '{}']) {
+      data.set(KEY, text);
+      expect(loadProfile(), text).toBeNull();
+    }
+    for (const bad of [{ version: -1 }, { coins: -5 }, { coins: 1.5 }, { coins: '90' }, { coins: null }, { tools: 'brush' }, { upgrades: null }]) {
+      store(bad);
+      expect(loadProfile(), JSON.stringify(bad)).toBeNull();
+    }
+  });
+
+  it('drops only the parts it does not understand', () => {
+    store({
+      coins: 90,
+      tools: ['cream', 'cream', 'chainsaw', null],
+      upgrades: ['strip-deep', 'turbo'],
+      visits: { nico: { count: 2, bestStars: 3 }, marta: { count: 1, bestStars: 9 }, tomas: null, ghost: { count: 1, bestStars: 1 } },
+    });
+    const loaded = loadProfile()!;
+    expect(loaded.coins).toBe(90);
+    expect([...loaded.tools].sort()).toEqual([...STARTER_TOOLS, 'cream'].sort());
+    expect(loaded.upgrades).toEqual(['strip-deep']);
+    expect(loaded.visits).toEqual({ nico: { count: 2, bestStars: 3 } });
+    store({ visits: null });
+    expect(loadProfile()!.visits).toEqual({});
+  });
+
+  it('survives blocked storage', () => {
+    const blocked = () => {
+      throw new Error('blocked');
+    };
+    vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked });
+    expect(loadProfile()).toBeNull();
+    expect(saveProfile(newProfile())).toBe(false);
+  });
+});
