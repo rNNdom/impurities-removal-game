@@ -28,13 +28,13 @@ const PLAN: Record<string, { kinds: GoalKind[]; total: number }> = {
     kinds: ['blackhead', 'pimple', 'ingrown', 'beard', 'mustache', 'brow', 'nose', 'ear', 'crust', 'grime', 'dust', 'hydration'],
     total: 1000,
   },
-  zib: { kinds: ['blackhead', 'pimple', 'crust', 'dust', 'sebum', 'stone'], total: 175 },
-  seta: { kinds: ['blackhead', 'pimple', 'crust', 'dust', 'hydration', 'spore', 'shroom'], total: 176 },
-  vlado: { kinds: ['blackhead', 'pimple', 'brow', 'nose', 'ear', 'crust', 'hydration', 'sebum', 'stone', 'comb', 'monocle'], total: 214 },
-  brontes: { kinds: ['blackhead', 'pimple', 'ingrown', 'beard', 'nose', 'crust', 'grime', 'sebum', 'stone', 'bell'], total: 306 },
+  zib: { kinds: ['blackhead', 'pimple', 'crust', 'dust', 'sebum', 'stone'], total: 245 },
+  seta: { kinds: ['blackhead', 'pimple', 'crust', 'dust', 'hydration', 'spore', 'shroom'], total: 199 },
+  vlado: { kinds: ['blackhead', 'pimple', 'brow', 'nose', 'ear', 'crust', 'hydration', 'sebum', 'stone', 'comb', 'monocle'], total: 274 },
+  brontes: { kinds: ['blackhead', 'pimple', 'ingrown', 'beard', 'nose', 'crust', 'grime', 'sebum', 'stone', 'bell'], total: 424 },
   triz: {
     kinds: ['blackhead', 'pimple', 'ingrown', 'beard', 'nose', 'ear', 'crust', 'dust', 'hydration', 'sebum', 'stone', 'boil', 'duck'],
-    total: 398,
+    total: 462,
   },
 };
 

@@ -25,8 +25,8 @@ beforeEach(() => {
 });
 
 /** Pay of a flawless visit to Nico, plus whatever the special finds add. */
-const bounty = (game: Game) => game.finds.reduce((sum, i) => sum + (i.rare!.golden ? 60 : 15), 0);
-const worth = (game: Game) => 72 + bounty(game);
+const bounty = (game: Game) => game.finds.reduce((sum, i) => sum + (i.rare!.golden ? 40 : 10), 0);
+const worth = (game: Game) => 54 + bounty(game);
 const careerWith = (profile: Profile, game: Game | null = null): Career => ({ profile, game, unsaved: false, visitUnsaved: false });
 const wipe = (game: Game, keep = 0) => game.items.filter((i) => i.kind !== 'browcore').slice(keep).forEach((i) => (i.hp = 0));
 const visited = (profile: Profile, ids: ClientId[]) =>
@@ -91,7 +91,7 @@ describe('the collection during a visit', () => {
     item.rare = rare;
     item.hp = 0;
     const career = careerWith(newProfile(), game);
-    expect(announce(career, item)).toEqual({ rare, name: 'El Volcán', size: '9,0 mm', isNew: true, isRecord: false, coins: 15 });
+    expect(announce(career, item)).toEqual({ rare, name: 'El Volcán', size: '9,0 mm', isNew: true, isRecord: false, coins: 10 });
 
     career.profile.collection.album.volcano = { count: 1, golden: 0, record: 80 };
     expect(announce(career, item)).toMatchObject({ isNew: false, isRecord: true });
@@ -100,7 +100,7 @@ describe('the collection during a visit', () => {
 
     career.profile = newProfile();
     game.items.push({ ...item, id: game.items.length, rare: { ...rare, golden: true, size: 95 } });
-    expect(announce(career, game.items.at(-1)!)).toMatchObject({ isNew: false, isRecord: true, coins: 60 });
+    expect(announce(career, game.items.at(-1)!)).toMatchObject({ isNew: false, isRecord: true, coins: 40 });
   });
 });
 
@@ -170,7 +170,7 @@ describe('payment', () => {
     game.damage = 10;
     saveGame(game); // closed right after the last stroke, before anything was paid
     const first = resumeCareer();
-    expect(first.profile.coins).toBe(64 + bounty(game));
+    expect(first.profile.coins).toBe(40 + bounty(game));
     expect(first.game?.finished).toBe(true);
     // Closed again, now with the result open
     for (let i = 0; i < 3; i++) expect(resumeCareer().profile).toEqual(first.profile);
@@ -249,7 +249,7 @@ describe('two tabs', () => {
     endVisit(a);
     a.game = startVisit(a.profile, 'marta');
     finish(a);
-    const coins = worth(nico) + 96 + bounty(a.game);
+    const coins = worth(nico) + 60 + bounty(a.game);
     const { collection } = a.profile;
     expect(a.profile.coins).toBe(coins);
     finish(b);
@@ -325,7 +325,7 @@ describe('coming back', () => {
     expect(game!.tally()).toEqual(old.tally());
     expect(card(profile, 'don-popi', game)).toMatchObject({ inProgress: true, missing: [], waitingFor: [] });
     wipe(game!);
-    expect(settle(profile, game!).coins).toBe(540);
+    expect(settle(profile, game!).coins).toBe(336);
   });
 
   it('pays an old visit that was finished already', () => {
@@ -333,8 +333,8 @@ describe('coming back', () => {
     wipe(old);
     old.damage = 7;
     oldSave(old);
-    expect(resumeCareer().profile.coins).toBe(360);
-    expect(resumeCareer().profile.coins).toBe(360);
+    expect(resumeCareer().profile.coins).toBe(224);
+    expect(resumeCareer().profile.coins).toBe(224);
   });
 
   it('is a veteran even when the old visit can no longer be read', () => {

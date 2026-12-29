@@ -28,11 +28,11 @@ Importa el repositorio en Vercel. Detecta Vite solo: build `npm run build`, sali
 
 | Cliente | Trae | Paga | Hace falta comprar |
 | --- | --- | --- | --- |
-| Nico | Polvo, espinillas, puntos negros | 60 | Nada |
-| Marta | Polvo, ojos, entrecejo, puntos negros | 80 | Nada |
-| Don Anselmo | Entrecejo, nariz, orejas, puntos negros, zonas secas | 130 | Crema |
-| Tomás | Barba, bigote, entrecejo, encarnados, espinillas | 150 | Kit de afeitado |
-| Don Popi | De todo, unas 1000 | 450 | Crema y kit de afeitado, y haber atendido a los otros cuatro |
+| Nico | Polvo, espinillas, puntos negros | 45 | Nada |
+| Marta | Polvo, ojos, entrecejo, puntos negros | 50 | Nada |
+| Don Anselmo | Entrecejo, nariz, orejas, puntos negros, zonas secas | 65 | Crema |
+| Tomás | Barba, bigote, entrecejo, encarnados, espinillas | 80 | Kit de afeitado |
+| Don Popi | De todo, unas 1000 | 280 | Crema y kit de afeitado, y haber atendido a los otros cuatro |
 
 Se empieza con Brocha, Gasa, Aguja, Pinzas y Dedos. Precios y mejoras: [plan de la etapa 1](docs/plan-etapa-1.md#tienda).
 
@@ -54,7 +54,7 @@ Quien ya jugaba antes de que existieran los clientes conserva todas las herramie
 
 ### Hallazgos especiales
 
-Cada cara esconde uno, a veces dos, y Don Popi tres. Se limpian con las herramientas de siempre, pero salen por tramos. Pagan 15 monedas; los dorados (1 de cada 12), 60.
+Cada cara esconde uno, a veces dos, y Don Popi tres. Se limpian con las herramientas de siempre, pero salen por tramos. Pagan 10 monedas; los dorados (1 de cada 12), 40.
 
 | Hallazgo | Es un | Cómo sale |
 | --- | --- | --- |

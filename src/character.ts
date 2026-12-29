@@ -676,17 +676,20 @@ export const ZIB: Character = {
   towelStyle: null,
   eyeReach: 0.72,
   amounts: {
-    blackhead: [90, 100], pimple: [18, 22], ingrown: NONE, beard: NONE, mustache: NONE, brow: NONE,
+    blackhead: [155, 170], pimple: [25, 29], ingrown: NONE, beard: NONE, mustache: NONE, brow: NONE,
     nose: NONE, ear: NONE, crust: [14, 18], grime: NONE, dust: [24, 30], hydration: NONE, sebum: [11, 11], stone: [5, 5], comb: NONE, monocle: NONE, bell: NONE, spore: NONE, shroom: NONE, boil: NONE, duck: NONE,
   },
-  gaps: { ...DON_POPI.gaps, pimple: 44, blackhead: 14, dust: 44 },
+  gaps: { ...DON_POPI.gaps, pimple: 40, blackhead: 11, dust: 44 },
   blackheads: { radius: [2.4, 4.4], noseShare: 0.2 },
 };
 
 /** Outline of the skin that the cap leaves in view and that faces the viewer enough to work on it. */
 const SETA_FACE: Point[] = ([
-  [420, 425], [620, 415], [672, 460], [674, 540], [684, 610], [682, 700], [690, 790], [706, 870], [692, 950], [640, 985],
-  [400, 985], [312, 955], [278, 870], [278, 780], [294, 690], [326, 610], [336, 520], [345, 470],
+  [620, 414], [672, 460], [674, 550], [650, 604], [648, 620], [668, 646], [674, 664], [672, 674], [660, 688], [682, 726],
+  [682, 738], [674, 748], [674, 756], [690, 780], [692, 822], [700, 836], [706, 866], [704, 886], [684, 934], [684, 944],
+  [692, 950], [640, 984], [400, 984], [378, 976], [312, 954], [312, 948], [338, 950], [344, 938], [308, 908], [278, 866],
+  [278, 776], [282, 758], [296, 738], [290, 712], [294, 700], [316, 672], [316, 664], [308, 654], [318, 628], [342, 604],
+  [332, 548], [344, 470], [420, 424],
 ] as const).map(([x, y]) => ({ x, y }));
 
 export const SETA: Character = {
@@ -722,17 +725,18 @@ export const SETA: Character = {
   towelLine: () => 270,
   towelStyle: null,
   amounts: {
-    blackhead: [48, 56], pimple: [13, 16], ingrown: NONE, beard: NONE, mustache: NONE, brow: NONE,
-    nose: NONE, ear: NONE, crust: [14, 18], grime: NONE, dust: [16, 20], hydration: [15, 19], sebum: NONE, stone: NONE, comb: NONE, monocle: NONE, bell: NONE, spore: [SPORES.length, SPORES.length], shroom: [SHROOMS.length, SHROOMS.length], boil: NONE, duck: NONE,
+    blackhead: [76, 86], pimple: [14, 17], ingrown: NONE, beard: NONE, mustache: NONE, brow: NONE,
+    nose: NONE, ear: NONE, crust: [14, 18], grime: NONE, dust: [10, 13], hydration: [15, 19], sebum: NONE, stone: NONE, comb: NONE, monocle: NONE, bell: NONE, spore: [SPORES.length, SPORES.length], shroom: [SHROOMS.length, SHROOMS.length], boil: NONE, duck: NONE,
   },
-  gaps: { ...DON_POPI.gaps, pimple: 42, blackhead: 15, dust: 42 },
+  gaps: { ...DON_POPI.gaps, pimple: 38, blackhead: 11, dust: 42 },
   blackheads: { radius: [2.4, 4.2], noseShare: 0.45 },
 };
 
 /** Outline of the skin of the sculpture that no wig covers and that faces the viewer enough to work on it. */
 const VLADO_FACE: Point[] = ([
-  [345, 318], [600, 322], [660, 390], [690, 460], [722, 530], [748, 610], [764, 690], [764, 790], [745, 860], [640, 885],
-  [600, 908], [400, 908], [380, 850], [318, 790], [296, 720], [292, 630], [292, 540], [312, 470], [335, 400],
+  [344, 318], [600, 322], [660, 390], [686, 450], [688, 488], [698, 498], [708, 498], [722, 528], [748, 608], [764, 686],
+  [764, 792], [746, 856], [736, 862], [664, 876], [642, 876], [624, 894], [600, 908], [400, 908], [382, 854], [374, 844],
+  [374, 814], [366, 806], [338, 796], [314, 780], [296, 722], [292, 538], [334, 402],
 ] as const).map(([x, y]) => ({ x, y }));
 
 export const VLADO: Character = {
@@ -774,19 +778,21 @@ export const VLADO: Character = {
   towelStyle: null,
   eyeReach: 0.74,
   amounts: {
-    blackhead: [70, 80], pimple: [16, 20], ingrown: NONE, beard: NONE, mustache: NONE, brow: [10, 14],
+    blackhead: [125, 138], pimple: [22, 26], ingrown: NONE, beard: NONE, mustache: NONE, brow: [10, 14],
     nose: [16, 20], ear: [22, 28], crust: [14, 18], grime: NONE, dust: NONE, hydration: [26, 32],
     sebum: [10, 10], stone: [4, 4], comb: [1, 1], monocle: [1, 1], bell: NONE, spore: NONE, shroom: NONE, boil: NONE, duck: NONE,
   },
-  gaps: { ...DON_POPI.gaps, blackhead: 14, pimple: 42 },
+  gaps: { ...DON_POPI.gaps, blackhead: 11, pimple: 38 },
   blackheads: { radius: [2.4, 4.4], noseShare: 0.45 },
   hairLength: { ...DON_POPI.hairLength, nose: [16, 28], ear: [20, 34] },
 };
 
 /** Outline of the part of the sculpture that faces the viewer enough to work on it. */
 const BRONTES_FACE: Point[] = ([
-  [390, 290], [610, 290], [680, 360], [710, 450], [760, 540], [790, 620], [795, 700], [800, 780], [805, 860], [812, 975],
-  [190, 975], [198, 860], [200, 780], [205, 700], [210, 620], [240, 540], [290, 450], [320, 360],
+  [390, 290], [610, 290], [680, 360], [708, 446], [762, 544], [790, 618], [802, 838], [784, 850], [784, 860], [766, 890],
+  [774, 898], [808, 904], [810, 938], [790, 950], [784, 956], [784, 964], [790, 970], [812, 970], [812, 974], [620, 974],
+  [190, 974], [190, 966], [208, 968], [214, 962], [214, 956], [192, 938], [196, 896], [208, 894], [216, 886], [200, 862],
+  [204, 844], [198, 838], [210, 618], [248, 524], [286, 456], [296, 456], [302, 450], [300, 418], [320, 360],
 ] as const).map(([x, y]) => ({ x, y }));
 
 export const BRONTES: Character = {
@@ -816,20 +822,25 @@ export const BRONTES: Character = {
   towelStyle: null,
   beardLine: (x) => (Math.abs(x - CENTER) > 125 ? 640 : 1100),
   amounts: {
-    blackhead: [90, 100], pimple: [20, 24], ingrown: [10, 14], beard: [90, 104], mustache: NONE, brow: NONE,
+    blackhead: [165, 180], pimple: [28, 32], ingrown: [14, 18], beard: [124, 138], mustache: NONE, brow: NONE,
     nose: [16, 20], ear: NONE, crust: [24, 28], grime: [12, 16], dust: NONE, hydration: NONE,
     sebum: [12, 12], stone: [5, 5], comb: NONE, monocle: NONE, bell: [1, 1], spore: NONE, shroom: NONE, boil: NONE, duck: NONE,
   },
-  gaps: { ...DON_POPI.gaps, pimple: 46, ingrown: 34, beard: 15, blackhead: 15 },
+  gaps: { ...DON_POPI.gaps, pimple: 42, ingrown: 32, beard: 13.5, blackhead: 11.5 },
   blackheads: { radius: [2.4, 4.6], noseShare: 0.35 },
 };
 
 /** Outline of both heads, as far as they face the viewer enough to work on them. */
 const TRIZ_FACE: Point[] = ([
-  [585, 215], [725, 215], [765, 270], [783, 330], [778, 400], [745, 455], [700, 495], [645, 540], [700, 562], [760, 540],
-  [822, 562], [836, 630], [826, 700], [785, 760], [738, 790], [720, 815], [755, 845], [795, 880], [832, 930], [842, 965],
-  [800, 1000], [250, 1000], [176, 960], [166, 930], [198, 890], [242, 845], [282, 800], [232, 760], [207, 700], [197, 630],
-  [198, 570], [225, 530], [286, 500], [286, 400], [264, 330], [238, 290], [242, 252], [300, 238], [350, 264], [440, 276], [540, 262],
+  [594, 214], [716, 214], [732, 224], [766, 274], [782, 328], [780, 380], [772, 404], [756, 432], [724, 462], [696, 476],
+  [654, 488], [636, 506], [620, 546], [620, 556], [626, 562], [638, 562], [674, 552], [696, 562], [714, 558], [736, 566],
+  [754, 546], [766, 542], [822, 562], [834, 616], [830, 630], [814, 652], [788, 668], [784, 702], [766, 742], [748, 762],
+  [720, 782], [720, 802], [684, 838], [692, 846], [742, 848], [762, 854], [764, 872], [770, 878], [798, 884], [796, 894],
+  [768, 924], [768, 930], [776, 938], [836, 942], [840, 962], [812, 984], [780, 1000], [526, 1000], [250, 1000], [186, 964],
+  [172, 950], [166, 930], [214, 932], [220, 922], [198, 902], [196, 892], [206, 882], [232, 878], [246, 852], [286, 842],
+  [292, 830], [280, 814], [280, 798], [310, 792], [316, 786], [292, 760], [256, 754], [224, 736], [204, 692], [196, 636],
+  [198, 570], [228, 528], [286, 500], [286, 398], [266, 334], [238, 290], [240, 268], [268, 248], [302, 242], [358, 266],
+  [370, 276], [390, 272], [452, 276], [482, 270], [524, 276], [536, 270], [578, 224],
 ] as const).map(([x, y]) => ({ x, y }));
 
 export const TRIZ: Character = {
@@ -868,11 +879,11 @@ export const TRIZ: Character = {
   towelStyle: null,
   beardLine: (x) => (x < 330 ? 660 : 790),
   amounts: {
-    blackhead: [130, 146], pimple: [18, 22], ingrown: [12, 16], beard: [84, 96], mustache: NONE, brow: NONE,
-    nose: [14, 18], ear: [18, 22], crust: [34, 40], grime: NONE, dust: [18, 22], hydration: [18, 22],
+    blackhead: [180, 196], pimple: [21, 25], ingrown: [13, 17], beard: [106, 118], mustache: NONE, brow: NONE,
+    nose: [14, 18], ear: [18, 22], crust: [34, 40], grime: NONE, dust: [9, 12], hydration: [18, 22],
     sebum: [7, 7], stone: [3, 3], comb: NONE, monocle: NONE, bell: NONE, spore: NONE, shroom: NONE, boil: [BOILS.length, BOILS.length], duck: [1, 1],
   },
-  gaps: { ...DON_POPI.gaps, blackhead: 12, beard: 15, pimple: 40, ingrown: 34, dust: 42 },
+  gaps: { ...DON_POPI.gaps, blackhead: 10, beard: 13, pimple: 36, ingrown: 30, dust: 42 },
   blackheads: { radius: [2.2, 4.6], noseShare: 0.25 },
 };
 

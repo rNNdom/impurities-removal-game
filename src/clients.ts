@@ -9,7 +9,7 @@ export const CLIENTS: Client[] = [
     title: 'Adolescente enamorado',
     story: 'Hoy tiene su primera cita. Ensayó el saludo doce veces y en todas se tropezó.',
     request: 'Que me vea a los ojos y no a la frente, por favor.',
-    pay: 60,
+    pay: 45,
     thanks: {
       1: 'Bueno… le diré que me atacó un gato. Un gato muy detallista.',
       2: '¡Quedé bien! Si no me sudan las manos, esto sale.',
@@ -23,7 +23,7 @@ export const CLIENTS: Client[] = [
     title: 'Camionera',
     story: 'Vuelve de una semana de ruta con las ventanas abiertas. Trae polvo de cuatro provincias.',
     request: 'Quítame la carretera de la cara, que en casa no me reconoce ni el perro.',
-    pay: 80,
+    pay: 50,
     thanks: {
       1: 'He pasado por baches más suaves que tus manos, corazón.',
       2: 'Mucho mejor. Ya casi no parezco parte del camión.',
@@ -37,7 +37,7 @@ export const CLIENTS: Client[] = [
     title: 'Abuelo primerizo',
     story: 'Mañana conoce a su nieta. Lleva veinte años diciendo que esos pelos abrigan.',
     request: 'Despéjame las orejas, que quiero oír su primera risa.',
-    pay: 130,
+    pay: 65,
     thanks: {
       1: 'Ay, criatura. En el cuartel me afeitaban con más cariño.',
       2: 'Muy bien. Ya oigo hasta lo que no me conviene.',
@@ -51,7 +51,7 @@ export const CLIENTS: Client[] = [
     title: 'Novio a contrarreloj',
     story: 'Se casa en una hora. El traje está listo; la cara sigue en la despedida de soltero.',
     request: 'Déjame como en la invitación. Y rápido, que ya suena el órgano.',
-    pay: 150,
+    pay: 80,
     thanks: {
       1: 'Menos mal que el velo lo lleva ella… ¿Tendrán otro?',
       2: '¡Listo para el sí! Para las fotos, mejor mi lado bueno.',
@@ -66,7 +66,7 @@ export const CLIENTS: Client[] = [
     comesLast: true,
     story: 'Su última limpieza facial fue un chaparrón. Dice que la mugre también tiene recuerdos.',
     request: 'Hazme de todo. Y si encuentras unas llaves, son mías.',
-    pay: 450,
+    pay: 280,
     thanks: {
       1: 'Me arde hasta el apellido. Pero ¡qué fresquito entra el aire!',
       2: '¡Mira tú, tenía cara debajo! Y no está nada mal.',
@@ -82,7 +82,7 @@ export const CLIENTS: Client[] = [
     rumour: 'Dicen que alguien busca una señal luminosa donde aterrizar. Un letrero bien brillante ayudaría.',
     story: 'Cruzó cuatro galaxias mirando por encima del hombro. Guarda algo en la bolsa de la mejilla y asegura que es equipaje de mano.',
     request: 'Vacíame la bolsa con cariño, humano. Y los puntos negros: son agujeros negros pequeños.',
-    pay: 260,
+    pay: 120,
     thanks: {
       1: 'En mi planeta esto se considera una declaración de guerra. Pero leve.',
       2: 'Aceptable, humano. Te borro de la lista de planetas prescindibles.',
@@ -98,7 +98,7 @@ export const CLIENTS: Client[] = [
     rumour: 'Hay un señor que solo entra donde hay sombra y plantas de bosque.',
     story: 'Asegura que es contable. Nadie le ha preguntado por el sombrero, y él dice que no lleva sombrero.',
     request: 'Quíteme las esporas y arránqueme los brotes, con discreción. La última vez salió un vecino.',
-    pay: 280,
+    pay: 110,
     thanks: {
       1: 'He pasado otoños menos duros, caballero.',
       2: 'Muy correcto. Le dejaré una propina y puede que un brote.',
@@ -114,7 +114,7 @@ export const CLIENTS: Client[] = [
     rumour: 'Un noble muy pálido pregunta si aquí se trabaja a la luz de las velas.',
     story: 'Cuatrocientos años empolvándose a ciegas, porque no sale en los espejos. La peluca ya no se la quita: se la despega.',
     request: 'Levánteme la peluca con respeto. Ahí debajo perdí una peineta en 1702.',
-    pay: 360,
+    pay: 140,
     thanks: {
       1: 'La estaca dolió menos. Y era una estaca grande.',
       2: 'Espléndido. No puedo comprobarlo, pero le creo.',
@@ -130,7 +130,7 @@ export const CLIENTS: Client[] = [
     rumour: 'Alguien muy grande no viene porque nunca ha cabido en un espejo.',
     story: 'Cuida ovejas y no le gusta que lo miren a los ojos. Al ojo. Ya sabes.',
     request: 'Mírame entre las papadas, que suena algo. Y cuidado con el ojo, que solo tengo uno.',
-    pay: 420,
+    pay: 180,
     thanks: {
       1: 'Se me ha caído una lágrima. Son cuatro litros, perdón por el suelo.',
       2: 'Qué bien veo ahora. Hasta tengo buena cara desde los dos lados.',
@@ -146,7 +146,7 @@ export const CLIENTS: Client[] = [
     rumour: 'Algo se mueve en el desagüe. Lo atrae todo lo que burbujea y brilla en verde.',
     story: 'Tres ojos, cuatro orejas y ninguna toalla propia. Le contaron que aquí no se asusta nadie.',
     request: 'Hazme de todo. Y cuidado con la boca de la mejilla, que muerde. Ayer se tragó algo.',
-    pay: 800,
+    pay: 280,
     thanks: {
       1: '¡Ay! Me ha dolido en las cuatro orejas.',
       2: 'Me veo guapísimo por triplicado.',

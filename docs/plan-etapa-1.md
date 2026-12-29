@@ -18,11 +18,11 @@ Ciclo que se busca: **atender, cobrar, mejorar, atender a alguien más difícil*
 
 | id | Quién | Impurezas (total aprox.) | Paga |
 | --- | --- | --- | --- |
-| `nico` | Nico, adolescente antes de su primera cita | puntos negros, espinillas, polvo (150) | 60 |
-| `marta` | Marta, camionera tras una semana de ruta | polvo abundante, ojos, puntos negros, entrecejo (180) | 80 |
-| `anselmo` | Don Anselmo, abuelo que va a conocer a su nieta | orejas y nariz muy peludas, entrecejo, piel seca, pocos puntos negros (200) | 130 |
-| `tomas` | Tomás, el novio, a una hora de la boda | barba, bigote, entrecejo, encarnados, espinillas (290) | 150 |
-| `don-popi` | Don Popi, caso extremo | todo, como hoy (~1000) | 450 |
+| `nico` | Nico, adolescente antes de su primera cita | puntos negros, espinillas, polvo (150) | 45 |
+| `marta` | Marta, camionera tras una semana de ruta | polvo abundante, ojos, puntos negros, entrecejo (180) | 50 |
+| `anselmo` | Don Anselmo, abuelo que va a conocer a su nieta | orejas y nariz muy peludas, entrecejo, piel seca, pocos puntos negros (200) | 65 |
+| `tomas` | Tomás, el novio, a una hora de la boda | barba, bigote, entrecejo, encarnados, espinillas (290) | 80 |
+| `don-popi` | Don Popi, caso extremo | todo, como hoy (~1000) | 280 |
 
 ## Tienda
 

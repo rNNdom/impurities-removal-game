@@ -16,13 +16,17 @@ Cada uno llega al **comprar** la pieza que lo atrae (`lure`), aunque luego se qu
 
 | Cliente | Qué es | Lo atrae | Precio | Paga | Impurezas |
 | --- | --- | --- | --- | --- | --- |
-| Zib | Alienígena | Letrero de neón | 250 | 260 | ~175 |
-| Señor Seta | Señor muy raro | Helechos | 300 | 280 | ~175 |
-| Conde Vlado | Vampiro | Candelabro | 450 | 360 | ~210 |
-| Brontes | Cíclope | Espejo gigante | 600 | 420 | ~305 |
-| Triz | Mutante | Lámpara de lava | 900 | 800 | ~400 |
+| Zib | Alienígena | Letrero de neón | 250 | 120 | ~245 |
+| Señor Seta | Señor muy raro | Helechos | 300 | 110 | ~200 |
+| Conde Vlado | Vampiro | Candelabro | 450 | 140 | ~275 |
+| Brontes | Cíclope | Espejo gigante | 600 | 180 | ~425 |
+| Triz | Mutante | Lámpara de lava | 900 | 280 | ~460 |
 
 No cuentan para que venga Don Popi. Sus caras quedan fijadas por semilla en `tests/fixtures/stage-4.json`, igual que las demás.
+
+## Ritmo de la economía
+
+Comprar todo cuesta 5890 monedas. Con los pagos actuales, una simulación conoce a los diez clientes hacia la visita 26 y lo compra todo hacia la 37 (antes, 14 y 17); en horas son unas 3 y 4, con un tiempo por impureza **estimado**, no medido con jugadores. Los clientes de muy lejos pagan por minuto parecido a los del barrio. `tests/economy.test.ts` vigila el ritmo en visitas: si cambias pagos, precios o cantidades, avisará si se desboca.
 
 ## Zib: cara esculpida y bolsa
 

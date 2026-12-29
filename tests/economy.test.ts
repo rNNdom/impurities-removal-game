@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { characterOf } from '../src/career';
+import { canServe, characterOf } from '../src/career';
 import { CLIENTS } from '../src/clients';
 import { collectionView, collectItems, JAR_KINDS } from '../src/collection';
 import type { ClientId, Profile, Stars } from '../src/contracts';
@@ -7,6 +7,7 @@ import { buy, clientsBefore, itemState, missingTools, payFor, recordVisit, SHOP,
 import { newProfile } from '../src/profile';
 import { generateRares } from '../src/rares';
 import { createRng } from '../src/rng';
+import { DECOR, decorate } from '../src/decor';
 import { GOALS, TOOLS } from '../src/tools';
 import type { GoalKind, Item, Rare } from '../src/types';
 
@@ -35,31 +36,31 @@ const KINDS: Record<ClientId, GoalKind[]> = {
 describe('payment', () => {
   it('depends on the stars, in whole coins', () => {
     const nico = client('nico');
-    expect(payFor(nico, 3, 2)).toEqual({ base: 60, tip: 0, total: 60 });
-    expect(payFor(nico, 2, 10)).toEqual({ base: 48, tip: 0, total: 48 });
-    expect(payFor(nico, 1, 30)).toEqual({ base: 30, tip: 0, total: 30 });
+    expect(payFor(nico, 3, 2)).toEqual({ base: 45, tip: 0, total: 45 });
+    expect(payFor(nico, 2, 10)).toEqual({ base: 36, tip: 0, total: 36 });
+    expect(payFor(nico, 1, 30)).toEqual({ base: 23, tip: 0, total: 23 });
     const odd = payFor({ ...nico, pay: 77 }, 2, 0);
     expect(Object.values(odd).every(Number.isInteger)).toBe(true);
     expect(odd.total).toBe(odd.base + odd.tip);
   });
 
   it('adds a tip only when the skin was never hurt', () => {
-    expect(payFor(client('don-popi'), 3, 0)).toEqual({ base: 450, tip: 90, total: 540 });
+    expect(payFor(client('don-popi'), 3, 0)).toEqual({ base: 280, tip: 56, total: 336 });
     expect(payFor(client('don-popi'), 3, 1).tip).toBe(0);
   });
 
-  it('adds 15 for each find, 60 when golden, whatever the stars', () => {
+  it('adds 10 for each find, 40 when golden, whatever the stars', () => {
     const plain: Rare = { id: 'giant', golden: false, size: 100 };
     const golden: Rare = { ...plain, golden: true };
-    expect(payFor(client('nico'), 1, 30, { finds: [plain, golden], bestCombo: 0 })).toEqual({ base: 30, tip: 0, finds: 75, combo: 0, total: 105 });
-    expect(payFor(client('nico'), 3, 0, { finds: [], bestCombo: 0 })).toEqual({ base: 60, tip: 12, finds: 0, combo: 0, total: 72 });
+    expect(payFor(client('nico'), 1, 30, { finds: [plain, golden], bestCombo: 0 })).toEqual({ base: 23, tip: 0, finds: 50, combo: 0, total: 73 });
+    expect(payFor(client('nico'), 3, 0, { finds: [], bestCombo: 0 })).toEqual({ base: 45, tip: 9, finds: 0, combo: 0, total: 54 });
   });
 
   it('adds 5% of the full pay for each step of the longest run', () => {
     const combo = (id: ClientId, bestCombo: number) => payFor(client(id), 1, 30, { finds: [], bestCombo }).combo;
-    expect([4, 5, 12, 25, 45, 70, 500].map((n) => combo('nico', n))).toEqual([0, 3, 6, 9, 12, 15, 15]);
-    expect(combo('don-popi', 70)).toBe(113);
-    expect(combo('anselmo', 5)).toBe(7);
+    expect([4, 5, 12, 25, 45, 70, 500].map((n) => combo('nico', n))).toEqual([0, 2, 5, 7, 9, 11, 11]);
+    expect(combo('don-popi', 70)).toBe(70);
+    expect(combo('anselmo', 5)).toBe(3);
   });
 });
 
@@ -123,8 +124,8 @@ describe('visits', () => {
     const once = recordVisit(start, 'nico', 3, payFor(client('nico'), 3, 0));
     const twice = recordVisit(once, 'nico', 1, payFor(client('nico'), 1, 25));
     expect(start).toEqual(newProfile());
-    expect(once).toMatchObject({ coins: 72, visits: { nico: { count: 1, bestStars: 3 } } });
-    expect(twice).toMatchObject({ coins: 102, visits: { nico: { count: 2, bestStars: 3 } } });
+    expect(once).toMatchObject({ coins: 54, visits: { nico: { count: 1, bestStars: 3 } } });
+    expect(twice).toMatchObject({ coins: 77, visits: { nico: { count: 2, bestStars: 3 } } });
     expect(recordVisit(recordVisit(start, 'nico', 1, payFor(client('nico'), 1, 25)), 'nico', 2, payFor(client('nico'), 2, 9)).visits.nico)
       .toEqual({ count: 2, bestStars: 2 });
   });
@@ -223,10 +224,54 @@ describe('pace of stage 2', () => {
   });
 });
 
+describe('pace of the whole game', () => {
+  /** Meets whoever is new, otherwise serves anybody, and saves up for the cheapest thing left: tools first, then what attracts somebody. */
+  function career(seed: number) {
+    const rng = createRng(seed);
+    const lures = CLIENTS.map((c) => c.lure);
+    let profile = newProfile();
+    let met = 0;
+    for (let visit = 1; ; visit++) {
+      expect(visit).toBeLessThan(500);
+      const open = CLIENTS.filter((c) => canServe(profile, c));
+      const next = open.find((c) => !profile.visits[c.id]) ?? open[Math.floor(rng() * open.length)];
+      const roll = rng();
+      const [stars, damage]: [Stars, number] = roll < 0.3 ? [3, 0] : roll < 0.8 ? [3, 3] : [2, 12];
+      const finds = generateRares(characterOf(next), Math.floor(rng() * 2 ** 32), []).map((i) => i.rare!);
+      profile = recordVisit(profile, next.id, stars, payFor(next, stars, damage, { finds, bestCombo: damage ? 30 : 70 }));
+      if (CLIENTS.every((c) => profile.visits[c.id])) met ||= visit;
+      for (;;) {
+        const wanted = [
+          ...SHOP.filter((i) => !['owned', 'locked'].includes(itemState(profile, i))).map((i) => ({ ...i, turn: 0 })),
+          ...DECOR.filter((d) => !profile.decor.owned.includes(d.id)).map((d) => ({ ...d, turn: lures.includes(d.id) ? 1 : 2 })),
+        ].sort((a, b) => a.turn - b.turn || a.price - b.price);
+        if (!wanted.length) return { met, all: visit };
+        const after = buy(profile, wanted[0].id) ?? decorate(profile, wanted[0].id);
+        if (!after) break;
+        profile = after;
+      }
+    }
+  }
+
+  it('meeting everybody and buying everything takes a good while, but not forever', () => {
+    const runs = Array.from({ length: 100 }, (_, seed) => career(seed));
+    const average = (key: 'met' | 'all') => runs.reduce((sum, r) => sum + r[key], 0) / runs.length;
+    expect(average('met')).toBeGreaterThan(20);
+    expect(average('met')).toBeLessThan(40);
+    expect(average('all')).toBeGreaterThan(30);
+    expect(average('all')).toBeLessThan(55);
+  });
+
+  it('those from far away do not pay much more for each impurity than the hard case of the neighbourhood', () => {
+    const each = (id: ClientId) => client(id).pay / Object.values(characterOf(client(id)).amounts).reduce((sum, [a, b]) => sum + (a + b) / 2, 0);
+    for (const c of CLIENTS.filter((c) => c.lure)) expect(each(c.id) / each('don-popi'), c.id).toBeLessThan(2.2);
+  });
+});
+
 describe('clients', () => {
   it('are five from the neighbourhood and five from far away, with something to say for every rating', () => {
-    expect(CLIENTS.map((c) => [c.id, c.pay])).toEqual([['nico', 60], ['marta', 80], ['anselmo', 130], ['tomas', 150], ['don-popi', 450],
-      ['zib', 260], ['seta', 280], ['vlado', 360], ['brontes', 420], ['triz', 800]]);
+    expect(CLIENTS.map((c) => [c.id, c.pay])).toEqual([['nico', 45], ['marta', 50], ['anselmo', 65], ['tomas', 80], ['don-popi', 280],
+      ['zib', 120], ['seta', 110], ['vlado', 140], ['brontes', 180], ['triz', 280]]);
     for (const c of CLIENTS) for (const text of [c.story, c.request, ...(c.lure ? [c.rumour!] : []), ...Object.values(c.thanks)]) expect(text.length).toBeGreaterThan(10);
   });
 });

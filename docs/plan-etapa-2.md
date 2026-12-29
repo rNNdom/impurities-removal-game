@@ -18,7 +18,7 @@ Impurezas fuera de lo común, escondidas entre las demás. Se limpian con las mi
 - Una de cada 12 es dorada.
 - Se ven distintas al mirar de cerca, pero nada las anuncia: encontrarlas es parte de la gracia. Al sacarla, celebración breve.
 - Cuentan como una impureza más de su tipo: hay que sacarlas para terminar.
-- Pagan 15 monedas; las doradas, 60.
+- Pagan 10 monedas; las doradas, 40.
 - Deben poder terminarse siempre con las herramientas que ese cliente ya exige.
 
 ## Frasco y álbum

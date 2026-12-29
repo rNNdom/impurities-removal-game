@@ -36,7 +36,7 @@ export const SHOP: ShopItem[] = [
 const PAY_SHARE: Record<Stars, number> = { 1: 0.5, 2: 0.8, 3: 1 };
 const TIP_SHARE = 0.2;
 /** Coins for a special find. */
-export const bountyOf = ({ golden }: Rare): number => (golden ? 60 : 15);
+export const bountyOf = ({ golden }: Rare): number => (golden ? 40 : 10);
 /** Share of the pay for each step reached by the longest run. */
 const COMBO_SHARE = 0.05;
 

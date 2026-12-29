@@ -31,19 +31,19 @@ const long = options.has('long');
 
 interface Person extends Omit<ClientCard, 'missing' | 'waitingFor' | 'inProgress' | 'stranger' | 'away'> { needs: ToolId[] }
 const people: Person[] = [
-  { id: 'nico', name: 'Nico', title: 'Adolescente', pay: 60, visits: 4, bestStars: 3, needs: [],
+  { id: 'nico', name: 'Nico', title: 'Adolescente', pay: 45, visits: 4, bestStars: 3, needs: [],
     story: 'Hoy es su primera cita y lleva desde las seis de la mañana frente al espejo.',
     request: 'Quítame estos puntos negros antes de las ocho, por favor.' },
-  { id: 'marta', name: 'Marta', title: 'Camionera', pay: 80, visits: 1, bestStars: 1, needs: [],
+  { id: 'marta', name: 'Marta', title: 'Camionera', pay: 50, visits: 1, bestStars: 1, needs: [],
     story: 'Una semana de ruta con la ventanilla abierta. Trae medio desierto en la cara.',
     request: 'Sácame el polvo de encima, que ya ni me reconoce el perro.' },
-  { id: 'anselmo', name: long ? 'Don Anselmo Bartolomé de la Santísima Trinidad' : 'Don Anselmo', title: 'Abuelo', pay: 130, visits: 0, bestStars: null, needs: ['cream'],
+  { id: 'anselmo', name: long ? 'Don Anselmo Bartolomé de la Santísima Trinidad' : 'Don Anselmo', title: 'Abuelo', pay: 65, visits: 0, bestStars: null, needs: ['cream'],
     story: 'Mañana conoce a su nieta. ' + (long ? 'Hace años que no pisa un spa y no está del todo seguro de haber entrado al lugar correcto, pero la silla es cómoda y le ofrecieron té. '.repeat(3) : 'No quiere asustarla con las orejas.'),
     request: long ? 'Déjame las orejas como cuando tenía veinte años, la nariz también, y si queda tiempo mira esa parte seca de la frente que me pica cuando cambia el clima.' : 'Déjame las orejas como cuando tenía veinte años.' },
-  { id: 'tomas', name: 'Tomás', title: 'Novio con prisa', pay: 150, visits: 0, bestStars: null, needs: ['foam', 'razor'],
+  { id: 'tomas', name: 'Tomás', title: 'Novio con prisa', pay: 80, visits: 0, bestStars: null, needs: ['foam', 'razor'],
     story: 'Se casa en una hora y todavía tiene la barba de la despedida.',
     request: 'Que en las fotos parezca que dormí.' },
-  { id: 'don-popi', name: 'Don Popi', title: 'Caso extremo', pay: 450, visits: 0, bestStars: null, needs: ['foam', 'razor', 'cream', 'trimmer'],
+  { id: 'don-popi', name: 'Don Popi', title: 'Caso extremo', pay: 280, visits: 0, bestStars: null, needs: ['foam', 'razor', 'cream', 'trimmer'],
     story: 'Nadie recuerda la última vez que se lavó la cara. Tampoco se acuerda Don Popi.',
     request: 'Haz lo que puedas. Yo traje revista.' },
 ];
@@ -199,8 +199,8 @@ confirmDialog.addEventListener('close', () => {
 $('back').addEventListener('click', lobby);
 $('pay').addEventListener('click', () => {
   const person = people.find((p) => p.id === current) ?? people[0];
-  const tip = options.get('tip') === '0' ? 0 : person.pay * 0.2;
-  const extra = options.get('extra') === '0' ? {} : { finds: 75, combo: Math.round(person.pay * 0.15) };
+  const tip = options.get('tip') === '0' ? 0 : Math.round(person.pay * 0.2);
+  const extra = options.get('extra') === '0' ? {} : { finds: 50, combo: Math.round(person.pay * 0.15) };
   const total = person.pay + tip + (extra.finds ?? 0) + (extra.combo ?? 0);
   coins += total;
   current = null;
@@ -268,7 +268,7 @@ STEPS.forEach((step) => addButton('tiers', String(step), () => {
 }));
 const showFind = (id: RareId, golden: boolean, isNew: boolean, isRecord: boolean) => {
   const rare: Rare = { id, golden, size: 142 };
-  card.show({ rare, name: RARES.find((r) => r[0] === id)![1], size: '14,2 mm', isNew, isRecord, coins: golden ? 60 : 15 });
+  card.show({ rare, name: RARES.find((r) => r[0] === id)![1], size: '14,2 mm', isNew, isRecord, coins: golden ? 40 : 10 });
   audio.found(rare);
 };
 addButton('finds', 'Hallazgo', () => showFind('giant', false, false, false));

@@ -23,7 +23,7 @@ export const SPORES: Point[] = PATCHES.flatMap(({ x, y, rx, ry }) => {
 
 /** `r` is the radius of the stem at its foot; the cap is about twice as wide. */
 export const SHROOMS: (Point & { r: number })[] = [
-  { x: 316, y: 852, r: 23 }, { x: 352, y: 884, r: 16 }, { x: 648, y: 548, r: 21 }, { x: 654, y: 612, r: 15 }, { x: 640, y: 700, r: 19 },
+  { x: 316, y: 852, r: 23 }, { x: 352, y: 884, r: 16 }, { x: 648, y: 548, r: 21 }, { x: 640, y: 612, r: 15 }, { x: 640, y: 700, r: 19 },
   { x: 592, y: 896, r: 21 }, { x: 628, y: 926, r: 14 }, { x: 350, y: 560, r: 17 }, { x: 508, y: 574, r: 13 },
 ];
 
