@@ -92,7 +92,7 @@ export const CLIENTS: Client[] = [
   {
     id: 'seta',
     characterId: 'seta',
-    name: 'Señor Seta',
+    name: 'Hugus',
     title: 'Señor muy raro',
     lure: 'ferns',
     rumour: 'Hay un señor que solo entra donde hay sombra y plantas de bosque.',
@@ -108,7 +108,7 @@ export const CLIENTS: Client[] = [
   {
     id: 'vlado',
     characterId: 'vlado',
-    name: 'Conde Vlado',
+    name: 'Vladimico',
     title: 'Vampiro jubilado',
     lure: 'chandelier',
     rumour: 'Un noble muy pálido pregunta si aquí se trabaja a la luz de las velas.',

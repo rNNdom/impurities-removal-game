@@ -1,4 +1,4 @@
-// Señor Seta: sagging skin under a cap that melts.
+// Hugus: sagging skin under a cap that melts.
 // Spores and mushrooms are not here: they come out, so they are built apart.
 // Parts: 0 skin, 1 towel over the shoulders, 2 cap; 9 is everything the tools rest on.
 uniform int uPart;

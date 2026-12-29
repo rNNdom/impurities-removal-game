@@ -21,14 +21,20 @@ precision highp int;
 const FULL_SCREEN = `#version 300 es
 void main() { vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2. - 1., 0, 1); }`;
 
+/*
+ * On Windows, shaders go through a compiler that copies every function wherever it is called and unrolls every loop it can.
+ * The sculptures are huge, so there it took minutes, or forever, with the browser frozen. Hence two rules here:
+ * map() and surf() are called from a single place, and no loop has a length known beforehand (see `endless`).
+ */
+
 /** Four slices of the volume per pixel, one in each channel. */
 const VOLUME = `
 uniform vec3 uMin; uniform float uCell; uniform int uZ;
 out vec4 frag;
 void main() {
   ivec2 at = ivec2(gl_FragCoord.xy);
-  vec4 d;
-  for (int i = 0; i < 4; i++) d[i] = map(uMin + uCell * vec3(at, uZ + i)).x;
+  vec4 d = vec4(0);
+  for (int i = 0; i < 4; i++) d += map(uMin + uCell * vec3(at, uZ + i)).x * vec4(equal(ivec4(0, 1, 2, 3), ivec4(i)));
   frag = clamp(d / (uCell * ${REACH * 2}.) + .5, 0., 1.);
 }`;
 
@@ -36,29 +42,34 @@ void main() {
 const SURFACE = `
 uniform highp sampler2D uPoints; uniform float uCell;
 layout(location = 0) out vec4 outA; layout(location = 1) out vec4 outB; layout(location = 2) out vec4 outC;
-float dist(vec3 p) { return map(p).x; }
 vec2 two(float v) { v = clamp(v * .5 + .5, 0., 1.) * 255.; float h = floor(v); return vec2(h / 255., v - h); }
 void main() {
   vec3 p = texelFetch(uPoints, ivec2(gl_FragCoord.xy), 0).xyz;
-  vec2 k = vec2(1, -1); float e = uCell * .45;
-  vec3 n = normalize(k.xyy * dist(p + k.xyy * e) + k.yyx * dist(p + k.yyx * e) + k.yxy * dist(p + k.yxy * e) + k.xxx * dist(p + k.xxx * e));
-  float o = 0., w = 1.;
-  for (int i = 1; i <= 6; i++) { float d = .019 * float(i * i); o += (d - dist(p + n * d)) * w; w *= .72; }
-  float ao = clamp(1. - 1.9 * o, 0., 1.);
+  vec3 n = vec3(0), s = vec3(0), t = vec3(0);
+  float e = uCell * .45, o = 0., w = 1., m = 1., wetKind = 0., share = 0.;
+  // In turns: 4 for the normal, 6 for the shade of the folds, 1 for what it is and, on the skin, 8 for what there is around.
   // What it is changes from one vertex to the next: asking around it as well turns steps into a soft border
-  vec3 s = normalize(cross(n, abs(n.y) < .9 ? vec3(0, 1, 0) : vec3(1, 0, 0))), t = cross(n, s);
-  float m = map(p).y, wetKind = m != 1. ? m : 0., share = wetKind > 0. ? 1. : 0.;
-  if (uPart == 0) for (int i = 0; i < 8; i++) {
-    float an = float(i) * .7854, k2 = map(p + (s * cos(an) + t * sin(an)) * uCell * (i % 2 == 0 ? 1.7 : .9)).y;
-    if (k2 != 1.) { share += 1.; wetKind = k2; }
+  int turns = uPart == 0 ? 19 : 11;
+  for (int i = 0; i < turns; i++) {
+    vec3 k = i == 0 ? vec3(1, -1, -1) : i == 1 ? vec3(-1, -1, 1) : i == 2 ? vec3(-1, 1, -1) : vec3(1);
+    float j = float(i - 3), far = .019 * j * j, an = float(i - 11) * .7854;
+    vec3 off = i < 4 ? k * e : i < 10 ? n * far : i == 10 ? vec3(0) : (s * cos(an) + t * sin(an)) * uCell * (i % 2 == 1 ? 1.7 : .9);
+    vec2 hit = map(p + off);
+    if (i < 4) n += k * hit.x;
+    else if (i < 10) { o += (far - hit.x) * w; w *= .72; }
+    else if (i == 10) m = hit.y;
+    if (i >= 10 && hit.y != 1.) { share += 1.; wetKind = hit.y; }
+    if (i == 3) { n = normalize(n); s = normalize(cross(n, abs(n.y) < .9 ? vec3(0, 1, 0) : vec3(1, 0, 0))); t = cross(n, s); }
   }
+  float ao = clamp(1. - 1.9 * o, 0., 1.);
   share /= 9.;
-  vec3 a = vec3(.5), blood, glow = vec3(0); float rough = .5, wet = .2;
-  surf(p, n, ao, uPart == 0 ? 1. : m, a, rough, wet, blood, glow);
-  if (share > 0.) {
-    vec3 a2 = vec3(.5), glow2 = vec3(0); float rough2 = .5;
-    surf(p, n, ao, wetKind, a2, rough2, wet, blood, glow2);
-    a = mix(a, a2, share); rough = mix(rough, rough2, share); glow = mix(glow, glow2, share);
+  vec3 a = vec3(0), glow = vec3(0); float rough = 0.;
+  int kinds = share > 0. ? 2 : 1;
+  for (int i = 0; i < kinds; i++) {
+    vec3 a1 = vec3(.5), blood = vec3(0), glow1 = vec3(0); float rough1 = .5, wet = .2;
+    surf(p, n, ao, i == 1 ? wetKind : uPart == 0 ? 1. : m, a1, rough1, wet, blood, glow1);
+    float part = i == 1 ? share : 1. - share;
+    a += a1 * part; rough += rough1 * part; glow += glow1 * part;
   }
   outA = vec4(two(n.x), two(n.y));
   outB = vec4(two(n.z), ao, share * (wetKind == 8. ? 1. : .5));
@@ -72,46 +83,75 @@ out vec4 frag;
 void main() {
   vec2 at = uFrom + vec2(1, -1) * uStep * floor(gl_FragCoord.xy);
   float z = 1.4; bool hit = false;
-  for (int i = 0; i < 160 && z > -.2; i++) { float d = map(vec3(at, z)).x; if (d < .0008) { hit = true; break; } z -= max(d * .6, .0006); }
+  for (int i = 0; i < 160; i++) {
+    float d = map(vec3(at, z)).x;
+    if (d < .0008) { hit = true; break; }
+    z -= max(d * .6, .0006);
+    if (z <= -.2) break;
+  }
   float v = hit ? clamp(z / 1.5, 0., 1.) * 255. : 0.;
   frag = vec4(floor(v) / 255., fract(v), hit ? 1. : 0., 1.);
 }`;
 
-function program(gl: WebGL2RenderingContext, fragment: string): WebGLProgram {
-  const result = gl.createProgram()!;
-  for (const [type, source] of [[gl.VERTEX_SHADER, FULL_SCREEN], [gl.FRAGMENT_SHADER, fragment]] as const) {
-    const shader = gl.createShader(type)!;
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    gl.attachShader(result, shader);
+/** Makes the end of every loop depend on a uniform, always 0, so that no compiler can tell how long it is. */
+export const endless = (code: string): string =>
+  'uniform int uNil;\n' + code.replace(/(\bfor\s*\([^;]*;[^;<]*<=?\s*)([^;]+);/g, '$1$2 + uNil;');
+
+/** Longer than this and the device is not up to it. */
+const PATIENCE = 60_000;
+
+/** Compiles them all at once and in the background, where the browser can: asking for the result too soon would freeze the page. */
+async function link(gl: WebGL2RenderingContext, fragments: string[]): Promise<WebGLProgram[]> {
+  const parallel = gl.getExtension('KHR_parallel_shader_compile');
+  const programs = fragments.map((fragment) => {
+    const result = gl.createProgram()!;
+    for (const [type, source] of [[gl.VERTEX_SHADER, FULL_SCREEN], [gl.FRAGMENT_SHADER, fragment]] as const) {
+      const shader = gl.createShader(type)!;
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      gl.attachShader(result, shader);
+    }
+    gl.linkProgram(result);
+    return result;
+  });
+  const start = performance.now();
+  for (const result of programs) {
+    while (parallel && !gl.isContextLost() && !gl.getProgramParameter(result, parallel.COMPLETION_STATUS_KHR)) {
+      if (performance.now() - start > PATIENCE) throw new Error('The sculpture takes too long to prepare');
+      await breathe(30);
+    }
+    if (!gl.getProgramParameter(result, gl.LINK_STATUS))
+      throw new Error(gl.getAttachedShaders(result)?.map((s) => gl.getShaderInfoLog(s)).join('\n') || 'The sculpture could not be prepared');
   }
-  gl.linkProgram(result);
-  if (!gl.getProgramParameter(result, gl.LINK_STATUS))
-    throw new Error(gl.getAttachedShaders(result)!.map((s) => gl.getShaderInfoLog(s)).join('\n') || 'The sculpture could not be prepared');
-  return result;
+  return programs;
 }
 
-const breathe = () => new Promise((resolve) => setTimeout(resolve));
+const breathe = (milliseconds = 0) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 /** Turns the sculpture into meshes, on this device and when loading: there is no model file. */
 export async function bake(sculpture: string, parts: Part[], frontPart: number): Promise<{ geometries: THREE.BufferGeometry[]; depth: DepthMap }> {
   const canvas = document.createElement('canvas');
   const gl = canvas.getContext('webgl2', { powerPreference: 'high-performance' });
   if (!gl) throw new Error('WebGL 2 is not available');
-  const [volume, surface, front] = [VOLUME, SURFACE, FRONT].map((main) => program(gl, HEAD + tools + sculpture + main));
-  gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
-  gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
+  try {
+    const [volume, surface, front] = await link(gl, [VOLUME, SURFACE, FRONT].map((main) => HEAD + endless(tools + sculpture + main)));
+    gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+    gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
 
-  const result: THREE.BufferGeometry[] = [];
-  for (const part of parts) {
-    const size = part.max.map((v, i) => Math.ceil((v - part.min[i]) / part.cell) + 1) as [number, number, number];
-    const field = await sample(gl, volume, part, size);
-    const { positions, index } = surfaceNets(field, size, part);
-    result.push(await dress(gl, surface, part, positions, index));
+    const geometries: THREE.BufferGeometry[] = [];
+    for (const part of parts) {
+      const size = part.max.map((v, i) => Math.ceil((v - part.min[i]) / part.cell) + 1) as [number, number, number];
+      const field = await sample(gl, volume, part, size);
+      const { positions, index } = surfaceNets(field, size, part);
+      geometries.push(await dress(gl, surface, part, positions, index));
+    }
+    const depth = await measure(gl, front, frontPart);
+    // Without a context everything reads as empty
+    if (gl.isContextLost()) throw new Error('The graphics card gave up');
+    return { geometries, depth };
+  } finally {
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
   }
-  const depth = measure(gl, front, frontPart);
-  gl.getExtension('WEBGL_lose_context')?.loseContext();
-  return { geometries: result, depth };
 }
 
 function target(gl: WebGL2RenderingContext, slot: number, width: number, height: number): WebGLTexture {
@@ -148,7 +188,7 @@ async function sample(gl: WebGL2RenderingContext, program: WebGLProgram, part: P
 }
 
 /** Depth of the front of the skin over the plane of the face. */
-function measure(gl: WebGL2RenderingContext, program: WebGLProgram, part: number): DepthMap {
+async function measure(gl: WebGL2RenderingContext, program: WebGLProgram, part: number): Promise<DepthMap> {
   const map = { x: 80, y: 110, step: 2, columns: 421, rows: 461 };
   const texture = target(gl, 0, map.columns, map.rows);
   gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
@@ -157,9 +197,18 @@ function measure(gl: WebGL2RenderingContext, program: WebGLProgram, part: number
   gl.uniform1i(gl.getUniformLocation(program, 'uPart'), part);
   gl.uniform2f(gl.getUniformLocation(program, 'uFrom'), (map.x - SCULPT.x) / SCULPT.scale, (SCULPT.y - map.y) / SCULPT.scale);
   gl.uniform1f(gl.getUniformLocation(program, 'uStep'), map.step / SCULPT.scale);
-  gl.drawArrays(gl.TRIANGLES, 0, 3);
   const pixels = new Uint8Array(map.columns * map.rows * 4);
-  gl.readPixels(0, 0, map.columns, map.rows, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+  // In strips: Windows resets a graphics card that is busy for two seconds with the same thing
+  const strip = 24;
+  gl.enable(gl.SCISSOR_TEST);
+  for (let from = 0; from < map.rows; from += strip) {
+    const rows = Math.min(strip, map.rows - from);
+    gl.scissor(0, from, map.columns, rows);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.readPixels(0, from, map.columns, rows, gl.RGBA, gl.UNSIGNED_BYTE, pixels, from * map.columns * 4);
+    await breathe();
+  }
+  gl.disable(gl.SCISSOR_TEST);
   gl.deleteTexture(texture);
   const z = new Float32Array(map.columns * map.rows);
   for (let i = 0; i < z.length; i++) if (pixels[i * 4 + 2]) z[i] = Math.max(1, ((pixels[i * 4] + pixels[i * 4 + 1] / 255) / 255) * 1.5 * SCULPT.scale);

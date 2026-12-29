@@ -113,6 +113,24 @@ function createStage(): Stage {
   }
 }
 const stage = createStage();
+
+let lostTimer = 0;
+canvas.addEventListener('webglcontextlost', () => {
+  clearTimeout(lostTimer);
+  toast('La tarjeta gráfica se reinició. Un momento…');
+  // Some browsers do not give it back until the page is loaded again
+  lostTimer = window.setTimeout(() => {
+    saveNow();
+    const safe = !career.unsaved && !career.visitUnsaved;
+    toast(`La imagen no ha vuelto. Recarga la página${safe ? ': tu avance está guardado' : ''}.`, 60_000);
+  }, 4000);
+});
+canvas.addEventListener('webglcontextrestored', () => {
+  clearTimeout(lostTimer);
+  hideToast();
+  void drawPortraits();
+  refreshLobby();
+});
 stage.softHoles = loadSoftHoles();
 if (stage.softHoles) stage.load(game);
 softHoles = () => stage.softHoles;
@@ -150,10 +168,12 @@ async function drawPictures(): Promise<void> {
   for (;;) {
     await new Promise((resolve) => setTimeout(resolve, 50));
     const [next] = wantedPictures;
-    if (!next || !inLobby) break;
+    if (!next || !inLobby || stage.lost) break;
     const [key, draw] = next;
     wantedPictures.delete(key);
-    pictures.set(key, draw());
+    const picture = draw();
+    if (stage.lost) break;
+    pictures.set(key, picture);
     refreshLobby();
   }
   wantedPictures.clear(); // whoever still needs one asks again
@@ -181,11 +201,11 @@ function saveSoon(): void {
 // --- Toast -----------------------------------------------------------------
 const toastElement = $('toast');
 let toastTimer = 0;
-function toast(text: string): void {
+function toast(text: string, milliseconds = 2800): void {
   toastElement.textContent = text;
   toastElement.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(hideToast, 2800);
+  toastTimer = window.setTimeout(hideToast, milliseconds);
 }
 const hideToast = () => toastElement.classList.remove('show');
 
@@ -1221,6 +1241,7 @@ async function drawPortraits(): Promise<void> {
     stage.softHoles = true;
     stage.portraits([{ game: sampleOf(client), canvas: face }], { keepFace: false, plain: true });
     stage.softHoles = wasSoft; // sitting down loads the visit again
+    if (stage.lost) break; // an empty picture would stay for good
     portraits.set(client.id, face.toDataURL('image/webp', 0.9));
     refreshLobby();
   }

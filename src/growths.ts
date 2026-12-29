@@ -1,6 +1,6 @@
 import type { Point } from './types';
 
-/** What grows on some faces, on the plane of each. This one, on Señor Seta. */
+/** What grows on some faces, on the plane of each. This one, on Hugus. */
 interface Patch extends Point {
   rx: number;
   ry: number;

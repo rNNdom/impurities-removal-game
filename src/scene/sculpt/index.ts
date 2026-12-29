@@ -88,7 +88,8 @@ export function prepareSculpture(c: Character): Promise<void> {
   if (!c.sculpture || ready.has(c.id)) return Promise.resolve();
   let work = pending.get(c.id);
   if (!work) {
-    work = model(c).finally(() => pending.delete(c.id));
+    // One that failed stays: trying again would take just as long, until the page is loaded anew
+    work = model(c).then(() => void pending.delete(c.id));
     pending.set(c.id, work);
   }
   return work;

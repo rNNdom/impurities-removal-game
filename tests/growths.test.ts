@@ -9,7 +9,7 @@ import { pullLikeAPerson } from './helpers';
 const seta = characterById('seta')!;
 const of = (game: Game, kind: string) => game.items.filter((i) => i.kind === kind);
 
-describe('what grows on Señor Seta', () => {
+describe('what grows on Hugus', () => {
   it('is on his skin, apart from each other and from everything else', () => {
     for (const p of [...SPORES, ...SHROOMS]) expect(inPolygon(p, seta.face), JSON.stringify(p)).toBe(true);
     for (const s of SHROOMS) for (const p of SPORES) expect(Math.hypot(p.x - s.x, p.y - s.y)).toBeGreaterThan(s.r + 8);

@@ -695,7 +695,7 @@ const SETA_FACE: Point[] = ([
 export const SETA: Character = {
   ...ANSELMO,
   id: 'seta',
-  name: 'Señor Seta',
+  name: 'Hugus',
   palette: {
     ...ANSELMO.palette,
     skin: '#b39a72', lid: '#8c7550', pore: '#9a8058', lips: '#7d6048', mouthLine: '#3a2620',
@@ -742,7 +742,7 @@ const VLADO_FACE: Point[] = ([
 export const VLADO: Character = {
   ...ANSELMO,
   id: 'vlado',
-  name: 'Conde Vlado',
+  name: 'Vladimico',
   palette: {
     skin: '#8f8a92', lid: '#6d5a72', pore: '#7d7682', lips: '#4b2338', mouthLine: '#1c0a12',
     hair: '#26222a', lash: '#2a1a2a', iris: '#e0a412', irisRim: '#5a3a04', irisRays: 'rgba(255,232,120,0.6)',

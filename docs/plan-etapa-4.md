@@ -17,8 +17,8 @@ Cada uno llega al **comprar** la pieza que lo atrae (`lure`), aunque luego se qu
 | Cliente | Qué es | Lo atrae | Precio | Paga | Impurezas |
 | --- | --- | --- | --- | --- | --- |
 | Zib | Alienígena | Letrero de neón | 250 | 120 | ~245 |
-| Señor Seta | Señor muy raro | Helechos | 300 | 110 | ~200 |
-| Conde Vlado | Vampiro | Candelabro | 450 | 140 | ~275 |
+| Hugus | Señor muy raro | Helechos | 300 | 110 | ~200 |
+| Vladimico | Vampiro | Candelabro | 450 | 140 | ~275 |
 | Brontes | Cíclope | Espejo gigante | 600 | 180 | ~425 |
 | Triz | Mutante | Lámpara de lava | 900 | 280 | ~460 |
 
@@ -36,7 +36,7 @@ Comprar todo cuesta 5890 monedas. Con los pagos actuales, una simulación conoce
 - Reglas en `src/pouch.ts`; la misma deformación corre en la tarjeta gráfica (`src/scene/sculpt/fold.ts`): si cambia una, cambia la otra.
 - La bolsa siempre empieza cerrada al sentarse; lo ya limpio sí se guarda.
 
-## Conde Vlado: la peluca
+## Vladimico: la peluca
 
 - También es una escultura (`src/scene/sculpt/vlado.glsl`). El lado derecho de la peluca es una tapa con bisagra: se levanta con los dedos (cae al soltar) o se deja abierta con la tenaza.
 - Al abrirla se estiran y se rompen hilos de grasa. Debajo hay sebo, piedras y una peineta de plata. El monóculo se desencaja con las pinzas. Peineta y monóculo son suyos: no van al frasco.
@@ -47,7 +47,7 @@ Comprar todo cuesta 5890 monedas. Con los pagos actuales, una simulación conoce
 - Escultura en `src/scene/sculpt/brontes.glsl`. Es el mismo tipo de pliegue que la bolsa de Zib, con otra forma: cada uno es un `Fold` de `src/pouch.ts` (`CHEEK` y `CHINS`), y la tarjeta gráfica recibe sus medidas.
 - Dentro hay 12 bultos de sebo, 5 piedras y un cencerro perdido, que se saca con las pinzas. La goma de la tenaza de arriba va atada a un diente.
 
-## Señor Seta: esporas y hongos
+## Hugus: esporas y hongos
 
 - Escultura en `src/scene/sculpt/seta.glsl`, sin escondite. Lo que le crece está en `src/growths.ts` (dónde) y `src/scene/growths.ts` (cómo se ve).
 - 49 poros con esporas: se pasa el dedo y revientan uno tras otro, a su propio ritmo por rápido que se vaya. Son demasiado fáciles para sumar a la racha.

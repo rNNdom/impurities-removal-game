@@ -35,7 +35,7 @@ export function createHub(root: HTMLElement, handlers: HubHandlers, icon?: IconS
   const placeButton = navButton('Local', () => open('place'));
   const collectionButton = navButton('Colección', () => open('collection'));
   const header = h('header', { class: 'hub-header' },
-    h('h1', {}, 'Popina'),
+    h('h1', {}, 'Beauty Saloon'),
     h('nav', { class: 'hub-nav', 'aria-label': 'Secciones' }, roomButton, shopButton, placeButton, collectionButton));
   const soundButton = h('button', { type: 'button', class: 'hub-sound', 'aria-label': 'Sonido', title: 'Sonido' }, soundIcon());
   soundButton.addEventListener('click', handlers.onSound);

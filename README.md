@@ -1,4 +1,4 @@
-# Popina
+# Beauty Saloon
 
 Juego web de limpieza facial en 3D. Llega un cliente, le limpias la cara, cobras, compras equipo y atiendes a alguien más difícil. Cada impureza pide su técnica: preparar la piel, elegir la herramienta y usar la fuerza justa.
 
@@ -86,7 +86,7 @@ Pasarse de fuerza o afeitar a contrapelo irrita la piel y baja la calificación.
 | `src/economy.ts` | Tienda, pagos, propinas y qué hace falta para atender a cada uno |
 | `src/decor.ts`, `src/scene/decor.ts` | Decoración del local: reglas y modelos |
 | `src/hideout.ts`, `src/scene/hideout-view.ts` | Lo común a todo lo que se abre y esconde algo |
-| `src/growths.ts`, `src/scene/growths.ts` | Esporas y hongos del Señor Seta |
+| `src/growths.ts`, `src/scene/growths.ts` | Esporas y hongos de Hugus |
 | `src/pouch.ts`, `src/lid.ts` y sus vistas en `src/scene/` | La bolsa de Zib y la peluca del Conde |
 | `src/scene/sculpt/`, `src/depth.ts` | Caras esculpidas: modelado al cargar, pliegue y profundidad |
 | `src/profile.ts` | Monedas, herramientas, mejoras y visitas, con su guardado |

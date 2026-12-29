@@ -232,11 +232,11 @@ export class Stage {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.lightRoom();
+    // Everything else is uploaded again by itself, but this was drawn by the graphics card and is gone with what it had
+    canvas.addEventListener('webglcontextrestored', () => this.lightRoom());
     this.scene.environmentIntensity = 0.3;
     this.scene.background = new THREE.Color('#a4c9bc');
-    pmrem.dispose();
 
     const key = new THREE.DirectionalLight('#fff0dd', 2.9);
     key.position.set(-6.5, 7, 9);
@@ -257,6 +257,17 @@ export class Stage {
       this.head.add(f);
     }
     this.load(game);
+  }
+
+  private lightRoom(): void {
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+  }
+
+  /** The system took the graphics card away, usually for being too busy. Whatever is drawn meanwhile comes out empty. */
+  get lost(): boolean {
+    return this.renderer.getContext().isContextLost();
   }
 
   // --- Building a face -----------------------------------------------------

@@ -1,4 +1,4 @@
-// Conde Vlado as sculpted by Gemini 4 Neon, split into parts so that each can become a mesh of its own.
+// Vladimico as sculpted by Gemini 4 Neon, split into parts so that each can become a mesh of its own.
 // Nothing here looks like dirt that could not be cleaned: pimples, pores and what hides under the wig are built apart.
 // Parts: 0 skin, 1 coat, 2 cravat, 3 wig, 4 lid of the wig (shut), 5 teeth, 6 brows and moustache, 7 monocle, 8 comb;
 // 9 is everything the tools rest on.

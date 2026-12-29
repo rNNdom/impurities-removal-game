@@ -627,6 +627,12 @@
 }
 
 /* Phones held sideways: the line stands on the left, the file fills the rest */
+/* The name of the place, the sound button and a balance of four figures still share a line */
+@media (max-width: 380px) {
+  .hub-header h1 { font-size: min(1.4rem, 6.2vw); }
+  .hub-seat-name { font-size: 0.82rem; }
+}
+
 @media (max-height: 500px) and (min-width: 600px) {
   .hub-header { padding-block: 4px; gap: 16px; padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right)); }
   .pay-badge { font-size: 1rem; padding-block: 5px; }
