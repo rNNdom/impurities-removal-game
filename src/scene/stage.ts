@@ -20,6 +20,7 @@ import { createChair, createDecor, createSample } from './decor';
 import { SkinLayers } from './layers';
 import { createOddities } from './oddities';
 import { createFind, createTrophy, pullLength, type FindLook, type FindModel, type Trophy } from './finds';
+import { Growths } from './growths';
 import type { HideoutView } from './hideout-view';
 import { LidView } from './lid-view';
 import { PouchView } from './pouch-view';
@@ -154,6 +155,9 @@ export class Stage {
   private readonly foldingSkin = createSkinMaterial(this.layers, this.uniforms);
   private readonly foldingShadow = createFoldingShadow(this.uniforms);
   private hideout: HideoutView | null = null;
+  private growths: Growths | null = null;
+  /** Shows blisters instead of holes. Takes effect on the next load. */
+  softHoles = false;
   /** The part of a wig that opens. */
   private wig: THREE.Mesh | null = null;
   /** Who is sitting in front: everything below, up to `game`, belongs to this character. */
@@ -352,6 +356,9 @@ export class Stage {
     this.hideout?.dispose();
     this.hideout = this.createHideout(game);
     if (this.hideout) this.head.add(this.hideout.root);
+    this.growths?.dispose();
+    this.growths = game.items.some((i) => i.kind === 'spore' || i.kind === 'shroom') ? new Growths(game.character, game.items, this.softHoles) : null;
+    if (this.growths) this.head.add(this.growths.root);
     this.followFold();
     this.bumps.array.fill(0);
     this.bumps.clearUpdateRanges();
@@ -961,6 +968,29 @@ export class Stage {
       for (let k = 0; k < 3; k++) this.drop(at, normal, item.r * UNIT * random(0.1, 0.25), color);
       if (!this.game.items.some((i) => isEyeItem(i) && i.hp > 0 && Math.abs(i.x - item.x) < 140)) this.sparkle(at, normal, 6);
     }
+    const burst = item.kind === 'spore' && this.growths?.burst(item);
+    if (burst) {
+      const goo = this.softHoles ? '#e9dcb8' : (c.palette.goo?.deep ?? '#a884cf');
+      this.puff(burst.at.clone().addScaledVector(burst.normal, 0.08), burst.normal.clone().multiplyScalar(0.7), { color: goo, from: 0.06, to: 0.42, life: 0.7, opacity: 0.55 });
+      for (let k = 0; k < 4; k++) this.drop(burst.at, burst.normal, item.r * UNIT * random(0.1, 0.24), goo);
+      this.kick = Math.max(this.kick, 0.25);
+    }
+    const uprooted = item.kind === 'shroom' && this.growths?.take(item);
+    if (uprooted) {
+      const { x, y } = item;
+      this.head.add(uprooted);
+      for (let k = 0; k < 8; k++) this.drop(at, normal, item.r * UNIT * random(0.05, 0.14), k % 2 ? '#8a6a3e' : '#e4d5ae', true);
+      this.debris.push({
+        object: uprooted, velocity: normal.clone().multiplyScalar(2.6).add(new THREE.Vector3(random(-0.5, 0.5), 2.4, 1)),
+        spin: new THREE.Vector3(random(-4, 4), random(-3, 3), random(-4, 4)), gravity: 7, age: 0, life: 1.4,
+        dispose: () => { uprooted.removeFromParent(); uprooted.geometry.dispose(); },
+      });
+      this.marks.push({ x, y, radius: item.r * 1.3, age: 0, life: 14 });
+      this.irritationStale = true;
+      this.pain = 0.7;
+      this.kick = 1;
+      this.springs[2].velocity += 2.4 * this.toolScale;
+    }
     if ((item.kind === 'stone' || isBelonging(item)) && this.hideout) {
       const mesh = this.hideout.take(item);
       const crumbs = isBelonging(item) ? ['#e2b740', '#c99a2e'] : ['#eadfb9', '#cdbb86'];
@@ -1170,6 +1200,7 @@ export class Stage {
     this.springs.forEach((s) => (s.target = 0));
     this.gripTip = null;
     this.hideout?.pull(null);
+    this.growths?.pull(null);
     const held = before && this.finds.get(before.item.id);
     if (held) held.loose = 0;
     if (before) for (const item of [before.item, ...before.companions]) this.refresh(item);
@@ -1300,8 +1331,9 @@ export class Stage {
     const c = this.game.character;
     const lesion = this.lesions.get(g.item.id);
     const tucked = this.hideout?.spot(g.item);
-    const base = lesion?.base ?? tucked ?? v3(itemPosition(c, g.item));
-    const normal = tucked ? this.hideout!.outwards() : lesion?.normal ?? v3(itemNormal(c, g.item));
+    const shroom = this.growths?.stand(g.item);
+    const base = lesion?.base ?? tucked ?? shroom?.base ?? v3(itemPosition(c, g.item));
+    const normal = tucked ? this.hideout!.outwards() : shroom ? shroom.axis : lesion?.normal ?? v3(itemNormal(c, g.item));
     const { right, up } = this.frameAt(normal);
     const f = Math.min(1.15, g.force);
     const r = g.item.r * UNIT;
@@ -1349,6 +1381,16 @@ export class Stage {
       direction = normal.clone().multiplyScalar(0.42 + g.progress * 0.3).addScaledVector(right, 0.75).addScaledVector(up, -0.45);
       dents[2].set(base.x, base.y, base.z, r * 1.2);
       centre.target = r * f * (g.item.kind === 'ingrown' ? 0.8 : -0.4);
+    } else if (shroom) {
+      // It stretches out of the skin, which holds on to the root until the last moment
+      const pull = this.pullDirection({ normal }, g).addScaledVector(normal, 1.4).normalize();
+      const by = pull.multiplyScalar(r * (0.25 * f + 2.1 * (1 - g.item.hp) ** 1.3)).add(shake.multiplyScalar(2));
+      this.growths!.pull(g.item, by);
+      position.add(by).addScaledVector(normal, r * 0.75);
+      direction = normal.clone().multiplyScalar(0.35).addScaledVector(right, 0.9).addScaledVector(up, -0.35);
+      dents[2].set(base.x, base.y, base.z, r * 1.7);
+      centre.target = r * (0.3 * f + 0.5 * (1 - g.item.hp));
+      model.press?.(1);
     } else if (tucked) {
       // A stone rocks in its bed, and comes out bit by bit
       const pull = this.pullDirection({ normal }, g);
@@ -1695,12 +1737,21 @@ export class Stage {
     ray.setFromCamera(ndc, this.camera);
     const inverse = this.head.matrixWorld.clone().invert();
     ray.ray.applyMatrix4(inverse);
+    // Tweezers go for the mushroom that is seen, even where there is no face behind it
+    const shroom = this.toolId === 'tweezers' && this.growths?.pick(ray.ray);
+    if (shroom) return { x: shroom.x, y: shroom.y };
     return pickFace(this.game.character, ray.ray.origin, ray.ray.direction);
   }
 
   /** Screen position of an item. */
   project(item: Item): Point {
-    return this.toScreen(this.hideout?.spot(item) ?? v3(itemPosition(this.game.character, item)));
+    return this.toScreen(this.hideout?.spot(item) ?? this.capOf(item) ?? v3(itemPosition(this.game.character, item)));
+  }
+
+  /** The middle of a mushroom, not its foot. */
+  private capOf(item: Item): THREE.Vector3 | null {
+    const stand = this.growths?.stand(item);
+    return stand ? stand.base.addScaledVector(stand.axis, item.r * UNIT * 1.2) : null;
   }
 
   private toScreen(point: THREE.Vector3): Point {
@@ -1782,6 +1833,7 @@ export class Stage {
       if (t >= 1) this.dropPuff(p);
     }
     this.puffs = this.puffs.filter((p) => p.age < p.life);
+    this.growths?.update(dt, this.time);
     if (this.hideout) {
       this.hideout.update(dt, this.camera.position, this.toolId === 'clamp');
       this.followFold();

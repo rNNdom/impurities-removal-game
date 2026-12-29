@@ -66,6 +66,7 @@ export function createHub(root: HTMLElement, handlers: HubHandlers, icon?: IconS
       open('shop');
       shopTitle.focus({ preventScroll: true });
     },
+    softHoles: handlers.onSoftHoles,
     decorate() {
       open('place');
       placeTitle.focus({ preventScroll: true });

@@ -304,6 +304,17 @@ export class Sound {
         this.play('key', 0.5, 1.15);
         this.play('glob', 0.35, 1.35, 0.06);
         return this.knock('plip', 0.8, 0.8, 0.4, 3);
+      case 'spore': {
+        // Bubble wrap made of wood: each one a little higher, and round again
+        const now = performance.now();
+        this.streak.count = now - this.streak.at < 700 ? this.streak.count + 1 : 0;
+        this.streak.at = now;
+        return this.knock('plip', 0.8, 0.78 * semitones(PENTATONIC[this.streak.count % PENTATONIC.length]), 0.12, 2);
+      }
+      case 'shroom':
+        this.play('glob', 0.6, 1.05);
+        this.play('peel', 0.22, 0.8);
+        return this.knock('splurt', 0.9, 1, 0.4, 3);
       case 'bell':
         // Never the ring of metal: it is still full of grease
         this.play('glob', 0.7, 0.75);

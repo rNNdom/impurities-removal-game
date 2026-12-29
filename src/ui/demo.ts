@@ -166,6 +166,7 @@ const hub = createHub(document.body, {
     item.tools.forEach((t) => tools.add(t));
     hub.update(view());
   },
+  onSoftHoles() {},
   onDecorate(id) {
     const after = decorate({ ...newProfile(), coins, decor }, id);
     if (after) ({ coins, decor } = after);

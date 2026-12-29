@@ -17,7 +17,7 @@ import { phaseOf } from './rares';
 import { prepareSculpture, sculptureOf } from './scene/sculpt';
 import { Stage } from './scene/stage';
 import { isUnderStrip } from './strip';
-import { loadSound, saveGame, saveSound } from './storage';
+import { loadSoftHoles, loadSound, saveGame, saveSoftHoles, saveSound } from './storage';
 import { GOALS, labelOf, TOOLS, toolById, type Tool } from './tools';
 import type { GoalKind, Item, Point, Rare, ToolId } from './types';
 import { createCoinBadge } from './ui/coins';
@@ -80,8 +80,14 @@ const hub = createHub(document.body, {
     void drawPortraits(); // someone new may have come in
   },
   onSound: () => toggleSound(),
+  onSoftHoles() {
+    stage.softHoles = !stage.softHoles;
+    saveSoftHoles(stage.softHoles);
+    refreshLobby();
+  },
 }, (id) => icons.get(id) ?? null, (rare) => pictureOf(rare), { room: () => roomPicture(), piece: (id) => pieceOf(id) });
-const lobbyView = () => hubView(career, portraits, sound.enabled);
+let softHoles = () => loadSoftHoles();
+const lobbyView = () => hubView(career, portraits, sound.enabled, softHoles());
 const refreshLobby = () => hub.update(lobbyView());
 
 const app = $('app');
@@ -107,6 +113,9 @@ function createStage(): Stage {
   }
 }
 const stage = createStage();
+stage.softHoles = loadSoftHoles();
+if (stage.softHoles) stage.load(game);
+softHoles = () => stage.softHoles;
 
 // --- Pictures of the special finds and of the decoration ---------------------
 const pictures = new Map<string, HTMLCanvasElement>();
@@ -313,6 +322,10 @@ const BELONGINGS = {
 };
 /** What some tools are for when there is something to open. */
 const HIDEOUT_HINTS: Record<string, Partial<Record<ToolId, string>>> = {
+  seta: {
+    fingers: 'Aprietan granos y puntos negros. Pásalos por los poros con esporas: revientan uno tras otro.',
+    tweezers: 'Agarra un hongo y tira hacia la derecha con tensión pareja hasta que salga la raíz.',
+  },
   brontes: {
     fingers: 'Aprietan granos y puntos negros. También abren el pliegue de la papada: arrastra un borde.',
     tweezers: 'Agarra un pelo, una piedra o algo olvidado, y tira hacia la derecha con tensión pareja.',
@@ -472,7 +485,7 @@ function press(screen: Point): void {
   if (fold && (tool.id === 'fingers' || tool.id === 'clamp')) return takeLip(fold);
   if (tool.mode === 'clamp') return toast('La tenaza solo sujeta lo que se puede abrir.');
   if (tool.mode === 'strip') placeStrip(p);
-  else if (tool.mode === 'grip') startGrip(p);
+  else if (tool.mode === 'grip' && !popsAt(p)) startGrip(p);
   else {
     mode = 'paint';
     stage.pressed = true;
@@ -482,10 +495,13 @@ function press(screen: Point): void {
     sound.startTool(tool.id);
     if (tool.id === 'cream') sound.dab();
     // A plain tap counts as a tiny stroke.
-    if (tool.id !== 'trimmer') paint({ x: p.x, y: p.y + 8 }, 0.05);
+    if (!actsOverTime()) paint({ x: p.x, y: p.y + 8 }, 0.05);
     if (!problemShown && diagnoses(tool.id) && !game.nearest(p, reach(), (kind) => tool.kinds.includes(kind))) explainMiss(p);
   }
 }
+
+/** Fingers squeeze most things, but run over pores of spores. */
+const popsAt = (p: Point) => tool.id === 'fingers' && game.nearest(p, reach(), (kind) => tool.kinds.includes(kind))?.kind === 'spore';
 
 const pointAtHideout = (screen: Point) => (game.hideout ? stage.pickHideout(screen, false, goesInside()) : null);
 /** Tools for what is tucked away: they aim at what is in the hideout instead of at what covers it. */
@@ -538,7 +554,9 @@ function startGrip(p: Point): void {
   hideToast(); // the gauge does the talking now, and on short screens they overlap
   // Only from afar. Once zoomed in, the camera belongs to the player.
   if (stage.closeUp) return;
-  if (item.r > 30) stage.focusArea(item, item.r * 5); // large things need room around them
+  // Large things need room around them
+  if (item.r > 30) stage.focusArea(item, item.r * 5);
+  else if (item.kind === 'shroom') stage.focusArea(item, item.r * 13);
   else stage.focus(item);
 }
 
@@ -567,6 +585,7 @@ function explainMiss(p: Point): void {
   if (other) tell(other);
 }
 
+const actsOverTime = () => tool.id === 'trimmer' || tool.id === 'fingers';
 /** How loaded the scraper looks. */
 let scraped = 0;
 
@@ -574,7 +593,7 @@ function paint(p: Point, dt: number): void {
   const travel = distance(last, p);
   const result = game.paint(tool, last, p, dt, reach());
   const { problem, touched } = result;
-  if (travel > 0.5 && (!problem || problem === 'grain')) sound.glide(tool.id, travel / Math.max(dt, 0.004));
+  if (travel > 0.5 && tool.id !== 'fingers' && (!problem || problem === 'grain')) sound.glide(tool.id, travel / Math.max(dt, 0.004));
   if (!problem || problem === 'grain') stage.stroke(tool.id, last, p, touched, travel);
   if (problem === 'grain' && Math.random() < 0.1) game.hurt(p, 0.4);
   if (problem && problemShown !== problem) {
@@ -678,8 +697,9 @@ canvas.addEventListener('pointermove', (e) => {
       const at = inside ? game.hideout!.toPlane(inside) : stage.pick(local(step));
       if (!at) continue;
       stage.pointer = at;
-      // The trimmer acts over time instead, in update().
+      // Some act over time instead, in update().
       if (tool.id === 'trimmer') last = at;
+      else if (tool.id === 'fingers') continue; // the whole stroke counts
       else paint(at, dt);
     }
   }
@@ -850,8 +870,8 @@ function update(dt: number): void {
   const inside = cursor && !movingCamera && goesInside() ? pointAtHideout(cursor) : null;
   const p = inside ? game.hideout!.toPlane(inside) : cursor && !movingCamera ? stage.pick(cursor) : null;
   if (!grip) stage.pointer = tool.id === 'strip' && (strip || stage.showingStrip) ? null : p;
-  if (mode === 'paint' && p && tool.id === 'trimmer') {
-    last = p;
+  if (mode === 'paint' && p && actsOverTime()) {
+    if (tool.id === 'trimmer') last = p;
     paint(p, dt);
   }
   updateStrip(dt);
@@ -877,7 +897,7 @@ function update(dt: number): void {
       if (!strip && !stage.showingStrip) overlay.outline(stage.stripOutline(p));
     } else overlay.cursor(cursor, reach() / stage.unitsPerPixel);
     if (mode === 'idle' && diagnoses(tool.id) && !strip && !stage.showingStrip && !(tool.id === 'strip' && game.stripCatch(p).length)) {
-      const near = game.nearest(p, Math.max(5, 9 * stage.unitsPerPixel), (kind) => ['blackhead', 'pimple', 'ingrown', 'crust', 'grime'].includes(kind));
+      const near = game.nearest(p, Math.max(5, 9 * stage.unitsPerPixel), (kind) => ['blackhead', 'pimple', 'ingrown', 'crust', 'grime', 'spore', 'shroom'].includes(kind));
       // Only after resting on it: with hundreds around, instant tags would flicker nonstop
       if (near !== hovered.item) hovered = { item: near, since: clock };
       if (near && clock - hovered.since > 0.3) overlay.tag({ at: stage.project(near), ...examine(near) });
@@ -1176,7 +1196,11 @@ async function drawPortraits(): Promise<void> {
     if (!(await prepareSculpture(characterOf(client)).then(() => true, () => false))) continue;
     if (!inLobby || document.querySelector('dialog[open]')) break;
     const face = Object.assign(document.createElement('canvas'), { width: 340, height: 408 });
-    stage.portraits([{ game: sampleOf(client), canvas: face }], { keepFace: false, plain: true }); // sitting down loads the visit again
+    // Portraits never show holes: they come before anyone could have asked not to see them
+    const wasSoft = stage.softHoles;
+    stage.softHoles = true;
+    stage.portraits([{ game: sampleOf(client), canvas: face }], { keepFace: false, plain: true });
+    stage.softHoles = wasSoft; // sitting down loads the visit again
     portraits.set(client.id, face.toDataURL('image/webp', 0.9));
     refreshLobby();
   }

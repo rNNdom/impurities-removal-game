@@ -18,7 +18,7 @@ const rich = (): Profile => ({ ...newProfile(), coins: 5000 });
 
 /** What each client brings, as in docs/plan-etapa-1.md. */
 /** Only on faces with something to open. */
-const HIDDEN: GoalKind[] = ['sebum', 'stone', 'comb', 'monocle', 'bell'];
+const HIDDEN: GoalKind[] = ['sebum', 'stone', 'comb', 'monocle', 'bell', 'spore', 'shroom'];
 const KINDS: Record<ClientId, GoalKind[]> = {
   nico: ['blackhead', 'pimple', 'dust'],
   marta: ['dust', 'crust', 'grime', 'blackhead', 'brow'],
@@ -26,7 +26,7 @@ const KINDS: Record<ClientId, GoalKind[]> = {
   tomas: ['beard', 'mustache', 'brow', 'ingrown', 'pimple'],
   'don-popi': GOALS.map((g) => g.kind).filter((k) => !HIDDEN.includes(k)),
   zib: ['dust', 'crust', 'pimple', 'blackhead', 'sebum', 'stone'],
-  seta: ['dust', 'brow', 'ingrown', 'pimple', 'blackhead', 'hydration'],
+  seta: ['blackhead', 'pimple', 'crust', 'dust', 'hydration', 'spore', 'shroom'],
   vlado: ['crust', 'brow', 'nose', 'ear', 'pimple', 'blackhead', 'hydration', 'sebum', 'stone', 'comb', 'monocle'],
   brontes: ['blackhead', 'pimple', 'ingrown', 'beard', 'nose', 'crust', 'grime', 'sebum', 'stone', 'bell'],
   triz: GOALS.map((g) => g.kind).filter((k) => !HIDDEN.includes(k)),

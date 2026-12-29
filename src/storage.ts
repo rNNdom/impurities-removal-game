@@ -5,6 +5,7 @@ import { GENERATOR_VERSION } from './generate';
 
 const SAVE_KEY = 'popina:save';
 const SOUND_KEY = 'popina:sound';
+const HOLES_KEY = 'popina:soft-holes';
 
 interface Save extends Snapshot {
   version: number;
@@ -75,6 +76,16 @@ export function loadSound(): boolean {
     return true;
   }
 }
+
+/** Whether to show smooth blisters instead of skin with holes. */
+export function loadSoftHoles(): boolean {
+  try {
+    return localStorage.getItem(HOLES_KEY) === 'on';
+  } catch {
+    return false;
+  }
+}
+export const saveSoftHoles = (on: boolean) => write(HOLES_KEY, on ? 'on' : 'off');
 
 export const saveSound = (on: boolean) => write(SOUND_KEY, on ? 'on' : 'off');
 

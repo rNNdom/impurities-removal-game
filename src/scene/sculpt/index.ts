@@ -4,6 +4,7 @@ import { depthOf, setDepth } from '../../depth';
 import { SCULPT } from '../../hideout';
 import { bake, type Part } from './bake';
 import brontes from './brontes.glsl?raw';
+import seta from './seta.glsl?raw';
 import vlado from './vlado.glsl?raw';
 import zib from './zib.glsl?raw';
 
@@ -29,6 +30,15 @@ const SOURCES: Record<string, { code: string; front: number; parts: (Part & { ro
       { id: 2, role: 'rest', min: [-0.35, -0.85, 0.9], max: [0.4, -0.45, 1.2], cell: 0.0095 },
       { id: 3, role: 'rest', min: [-0.25, 1.1, 0.05], max: [0.5, 2, 0.7], cell: 0.0135 },
       { id: 4, role: 'bell', min: [-0.25, -1.45, 0.7], max: [0.3, -0.95, 1.2], cell: 0.0085 },
+    ],
+  },
+  seta: {
+    code: seta,
+    front: 9,
+    parts: [
+      { id: 0, role: 'skin', min: [-1.3, -2.1, -0.95], max: [1.3, 1.35, 1.4], cell: 0.0165 },
+      { id: 1, role: 'rest', min: [-1.75, -3, -1.3], max: [1.75, -1.55, 0.75], cell: 0.034 },
+      { id: 2, role: 'rest', min: [-1.5, 0.05, -1.5], max: [1.6, 2, 1.45], cell: 0.0185 },
     ],
   },
   vlado: {
@@ -85,7 +95,7 @@ async function model(c: Character): Promise<void> {
       const d2 = (x - eye.x) ** 2 + (y - eye.y) ** 2;
       if (d2 < eye.r ** 2) z[i] = Math.max(z[i], (eye.z + Math.sqrt(eye.r ** 2 - d2)) * SCULPT.scale);
     }
-    if (hideout === 'lid') continue;
+    if (!hideout || hideout === 'lid') continue;
     const { place, roll, turn, middle, halfX, halfY, lipZ } = hideout.shape;
     const q = hideout.fromSculpt({ x, y, z: place.z + lipZ.upper });
     const across = (q.y - middle) / (halfY + 0.05);

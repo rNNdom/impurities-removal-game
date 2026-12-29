@@ -184,6 +184,8 @@ export interface ClientCard {
   stranger: boolean;
   /** Has not come yet: until then there is only a rumour to show, and neither name nor face. */
   away: boolean;
+  /** Brings skin with holes, and whether they are being softened. Absent for everyone else. */
+  softHoles?: boolean;
   /** This client has an unfinished visit. */
   inProgress: boolean;
   /** Image URL of the face, if there is one. */
@@ -214,6 +216,7 @@ export interface HubHandlers {
   /** Buys a piece, puts it up or takes it down, whichever applies. */
   onDecorate: (piece: string) => void;
   onSound: () => void;
+  onSoftHoles: () => void;
 }
 
 export interface Hub {

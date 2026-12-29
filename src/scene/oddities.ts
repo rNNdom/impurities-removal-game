@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import type { Character, Oddity } from '../character';
 import { UNIT } from '../head';
-import { noise } from './strand';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
@@ -28,54 +27,11 @@ function taper(points: THREE.Vector3[], radius: number, tip: number, rings = 0):
 }
 
 const BUILD: Record<Oddity, (c: Character) => THREE.Object3D[]> = {
-  horn(c) {
-    const bone = new THREE.MeshStandardMaterial({ color: c.palette.oddity, roughness: 0.5 });
-    return [new THREE.Mesh(taper([v(0, 3.9, 1.5), v(0, 4.7, 2), v(0, 5.35, 2.15), v(0, 5.85, 2)], 0.62, 0.05, 6), bone)];
-  },
   /** Through the towel. */
   horns(c) {
     const bone = new THREE.MeshStandardMaterial({ color: c.palette.oddity, roughness: 0.5 });
     return [-1, 1].map((side) =>
       new THREE.Mesh(taper([v(side * 2, 4.2, 1.6), v(side * 2.65, 4.75, 1.85), v(side * 3, 5.3, 1.85), v(side * 2.95, 5.8, 1.6)], 0.4, 0.04, 5), bone));
-  },
-  cap(c) {
-    const profile = [[0.01, 6], [1.3, 5.9], [2.6, 5.45], [3.7, 4.65], [4.35, 3.7], [4.45, 3.2], [4.2, 2.98], [3.7, 3.08], [3.05, 3.4]];
-    const outline = new THREE.CatmullRomCurve3(profile.map(([r, y]) => v(r, y, 0))).getPoints(70);
-    const geometry = new THREE.LatheGeometry(outline.map((p) => new THREE.Vector2(Math.max(0, p.x), p.y)).reverse(), 96);
-    const canvas = document.createElement('canvas');
-    canvas.width = 1024;
-    canvas.height = 512;
-    const ctx = canvas.getContext('2d')!;
-    // From the gills, at the bottom of the canvas, up to the crown
-    ctx.fillStyle = c.palette.oddity!;
-    ctx.fillRect(0, 0, 1024, 512);
-    ctx.fillStyle = '#f0e2c6';
-    ctx.fillRect(0, 390, 1024, 122);
-    ctx.strokeStyle = 'rgba(120,86,54,0.5)';
-    ctx.lineWidth = 2;
-    for (let x = 0; x < 1024; x += 8) {
-      ctx.beginPath();
-      ctx.moveTo(x, 394);
-      ctx.lineTo(x, 512);
-      ctx.stroke();
-    }
-    ctx.fillStyle = '#f8f0de';
-    for (let i = 0; i < 46; i++) {
-      const y = 110 + noise(i, 2) * 240;
-      const r = 9 + noise(i, 3) * 17;
-      // Narrower towards the rim, where the texture is stretched the most
-      ctx.beginPath();
-      ctx.ellipse(((i * 0.618) % 1) * 1024, y, r * (1.5 - y / 500), r, 0, 0, 7);
-      ctx.fill();
-    }
-    const map = new THREE.CanvasTexture(canvas);
-    map.colorSpace = THREE.SRGBColorSpace;
-    map.wrapS = THREE.RepeatWrapping;
-    map.anisotropy = 4;
-    const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ map, roughness: 0.42, side: THREE.DoubleSide }));
-    mesh.scale.z = 0.88;
-    mesh.rotation.x = -0.05;
-    return [mesh];
   },
 };
 

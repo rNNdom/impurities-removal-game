@@ -6,7 +6,7 @@ import { clientById } from '../src/clients';
 import type { ClientId } from '../src/contracts';
 import { payFor } from '../src/economy';
 import { loadProfile, newProfile } from '../src/profile';
-import { loadGame, saveGame } from '../src/storage';
+import { loadGame, saveGame, loadSoftHoles, saveSoftHoles } from '../src/storage';
 import stage1 from './fixtures/stage-1.json';
 import { fingerprint } from './helpers';
 
@@ -140,5 +140,13 @@ describe('storage', () => {
       expect(plain.finds).toEqual([]);
       expect(plain.untouched().finds).toEqual([]);
     });
+  });
+
+  it('remembers whether to soften the holes, which is off unless asked for', () => {
+    expect(loadSoftHoles()).toBe(false);
+    saveSoftHoles(true);
+    expect(loadSoftHoles()).toBe(true);
+    saveSoftHoles(false);
+    expect(loadSoftHoles()).toBe(false);
   });
 });

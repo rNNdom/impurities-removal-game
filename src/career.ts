@@ -148,7 +148,7 @@ export const startVisit = (profile: Profile, id: ClientId): Game =>
 export const canServe = (profile: Profile, client: Client): boolean =>
   hasArrived(profile, client) && !clientsBefore(profile, client).length && !missingTools(kindsOf(characterOf(client)), profile.tools).length;
 
-export function hubView({ profile, game, unsaved, visitUnsaved }: Career, portraits: ReadonlyMap<ClientId, string>, sound = true): HubView {
+export function hubView({ profile, game, unsaved, visitUnsaved }: Career, portraits: ReadonlyMap<ClientId, string>, sound = true, softHoles = false): HubView {
   const current = game && clientOf(game).id;
   return {
     coins: profile.coins,
@@ -162,6 +162,7 @@ export function hubView({ profile, game, unsaved, visitUnsaved }: Career, portra
       return {
         id, pay, away,
         stranger: !!client.lure,
+        ...(!away && characterOf(client).amounts.spore[1] > 0 && { softHoles }),
         ...(away ? { name: 'Alguien', title: 'Todavía no ha venido', story: '', request: client.rumour! } : { name: client.name, title, story, request }),
         visits: profile.visits[id]?.count ?? 0,
         bestStars: profile.visits[id]?.bestStars ?? null,

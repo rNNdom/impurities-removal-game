@@ -17,7 +17,7 @@ Cada uno llega al **comprar** la pieza que lo atrae (`lure`), aunque luego se qu
 | Cliente | Qué es | Lo atrae | Precio | Paga | Impurezas |
 | --- | --- | --- | --- | --- | --- |
 | Zib | Alienígena | Letrero de neón | 250 | 260 | ~175 |
-| Señor Seta | Señor muy raro | Helechos | 300 | 280 | ~215 |
+| Señor Seta | Señor muy raro | Helechos | 300 | 280 | ~175 |
 | Conde Vlado | Vampiro | Candelabro | 450 | 360 | ~210 |
 | Brontes | Cíclope | Espejo gigante | 600 | 420 | ~305 |
 | Triz | Mutante | Lámpara de lava | 900 | 800 | ~765 |
@@ -43,4 +43,11 @@ No cuentan para que venga Don Popi. Sus caras quedan fijadas por semilla en `tes
 - Escultura en `src/scene/sculpt/brontes.glsl`. Es el mismo tipo de pliegue que la bolsa de Zib, con otra forma: cada uno es un `Fold` de `src/pouch.ts` (`CHEEK` y `CHINS`), y la tarjeta gráfica recibe sus medidas.
 - Dentro hay 12 bultos de sebo, 5 piedras y un cencerro perdido, que se saca con las pinzas. La goma de la tenaza de arriba va atada a un diente.
 
-Los rasgos propios de los demás (cuernos y sombrero) están en `src/scene/oddities.ts`.
+## Señor Seta: esporas y hongos
+
+- Escultura en `src/scene/sculpt/seta.glsl`, sin escondite. Lo que le crece está en `src/growths.ts` (dónde) y `src/scene/growths.ts` (cómo se ve).
+- 49 poros con esporas: se pasa el dedo y revientan uno tras otro, a su propio ritmo por rápido que se vaya. Son demasiado fáciles para sumar a la racha.
+- 9 hongos: se arrancan con las pinzas, con su raíz.
+- **Suavizar los agujeros:** interruptor en su ficha para quien tenga tripofobia. Los cambia por bultitos lisos y se recuerda (`popina:soft-holes`). Su retrato nunca los enseña.
+
+Los rasgos propios de los demás (cuernos) están en `src/scene/oddities.ts`.

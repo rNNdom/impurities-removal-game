@@ -394,6 +394,14 @@
 .hub-groups button[aria-pressed='true'] { background: #cbe1d7; }
 .hub-rumour { margin-top: 16px; font-size: 1.15rem; }
 
+.hub-holes { position: relative; display: grid; justify-items: start; gap: 2px; margin-top: 14px; padding: 8px 14px 8px 62px; background: #e3efe9; text-align: left; line-height: 1.25; }
+.hub-holes small { font-size: 0.85rem; font-weight: 400; color: var(--ink-soft); }
+.hub-holes::before, .hub-holes::after { content: ''; position: absolute; top: 50%; translate: 0 -50%; border-radius: 99px; transition: left 0.15s, background-color 0.15s; }
+.hub-holes::before { left: 12px; width: 38px; height: 22px; background: #8fb0a4; }
+.hub-holes::after { left: 15px; width: 16px; height: 16px; background: #fff; }
+.hub-holes[aria-checked='true']::before { background: var(--ink); }
+.hub-holes[aria-checked='true']::after { left: 31px; }
+
 /* The walls of the place, also behind the lobby */
 .hub[data-wall='wall-coral'] { --tile: #efc0b2; --grout: #f9e6de; }
 .hub[data-wall='wall-wood'] {

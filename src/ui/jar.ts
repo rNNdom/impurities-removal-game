@@ -3,18 +3,20 @@ import { createRng } from '../rng';
 import type { GoalKind } from '../types';
 
 /** What can be told apart inside the glass. Every hair ends up in the same tangle, wherever it grew. */
-export type Layer = 'sebum' | 'stone' | 'grime' | 'pimple' | 'blackhead' | 'crust' | 'ingrown' | 'hair' | 'dust';
+export type Layer = 'sebum' | 'stone' | 'shroom' | 'spore' | 'grime' | 'pimple' | 'blackhead' | 'crust' | 'ingrown' | 'hair' | 'dust';
 
 const LAYER_OF: Partial<Record<GoalKind, Layer>> = {
-  sebum: 'sebum', stone: 'stone', grime: 'grime', pimple: 'pimple', blackhead: 'blackhead', crust: 'crust', ingrown: 'ingrown', dust: 'dust',
+  sebum: 'sebum', stone: 'stone', shroom: 'shroom', spore: 'spore', grime: 'grime', pimple: 'pimple', blackhead: 'blackhead', crust: 'crust', ingrown: 'ingrown', dust: 'dust',
   beard: 'hair', mustache: 'hair', brow: 'hair', nose: 'hair', ear: 'hair',
 };
 /** From the bottom up: what is wet and heavy sinks, dust settles on top. Always the same, so layers never swap places. */
-const SETTLED: Layer[] = ['stone', 'sebum', 'grime', 'pimple', 'blackhead', 'crust', 'ingrown', 'hair', 'dust'];
+const SETTLED: Layer[] = ['stone', 'sebum', 'shroom', 'grime', 'pimple', 'blackhead', 'crust', 'ingrown', 'hair', 'spore', 'dust'];
 
 export const LAYERS: Record<Layer, { name: string; color: string }> = {
   sebum: { name: 'Sebo', color: '#d7a72f' },
   stone: { name: 'Piedras de sebo', color: '#ece0ba' },
+  shroom: { name: 'Hongos', color: '#a8623a' },
+  spore: { name: 'Esporas', color: '#a884cf' },
   grime: { name: 'Mugre de ojos', color: '#666d47' },
   pimple: { name: 'Espinillas', color: '#efdf9f' },
   blackhead: { name: 'Puntos negros', color: '#7a5433' },
@@ -136,6 +138,18 @@ const PIECES: Record<Layer, (c: Context, site: Site, g: number) => void> = {
     dot(c, x, y, r, r * 0.85, pick(['#efe4c0', '#e4d5a6', '#f6eed6'], v), a * 3);
     dot(c, x + r * 0.3, y - r * 0.1, r * 0.16, r * 0.13, '#a88f54');
     dot(c, x - r * 0.25, y + r * 0.25, r * 0.13, r * 0.1, '#a88f54');
+  },
+  // Little caps, with their stem
+  shroom(c, { x, y, a, b, c: v }, g) {
+    const r = g * (0.7 + b * 0.4);
+    dot(c, x, y + r * 0.5, r * 0.24, r * 0.6, '#e9dcb8', (a - 0.5) * 1.4);
+    dot(c, x, y, r, r * 0.55, pick(['#a8623a', '#8c4a2c', '#bb7a48'], v), (a - 0.5) * 1.4);
+    dot(c, x - r * 0.3, y - r * 0.1, r * 0.2, r * 0.12, '#f0e2c0');
+  },
+  // Fine lilac powder
+  spore(c, { x, y, a, b, c: v }, g) {
+    const color = pick(['#a884cf', '#c7abe6', '#8d68b8'], v);
+    for (let i = 0; i < 4; i++) dot(c, x + Math.cos(a * 6 + i * 1.7) * g * 0.5, y + Math.sin(a * 6 + i * 1.7) * g * 0.4, g * (0.16 + b * 0.12), g * (0.16 + b * 0.1), color);
   },
   // Greasy smears
   grime(c, { x, y, a, b, c: v }, g) {

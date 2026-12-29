@@ -2,6 +2,7 @@ import { distanceToBrow, isSkin, type Character } from './character';
 import { distance, inPolygon, lerp } from './geometry';
 import { eyeOpening } from './head';
 import { sculptToPlane } from './lid';
+import { SHROOMS, SPORES } from './growths';
 import { isBelonging } from './hideout';
 import { CHEEK, CHINS, type Fold } from './pouch';
 import { generateRares } from './rares';
@@ -211,7 +212,7 @@ export function generateItems(c: Character, seed: number, finds = true): Item[] 
   for (const p of patches) add('hydration', p, 38);
 
   // --- Hidden in a fold, always in the same places give or take ------------
-  if (c.sculpture) {
+  if (c.sculpture?.hideout) {
     const { hideout } = c.sculpture;
     const toPlane = hideout === 'lid' ? sculptToPlane : hideout.toPlane;
     for (const [kind, places] of Object.entries(TUCKED.find((t) => t.fold === hideout)!.contents) as [Kind, number[][]][])
@@ -220,6 +221,9 @@ export function generateItems(c: Character, seed: number, finds = true): Item[] 
         else add(kind, toPlane({ x: x + between(rng, -0.012, 0.012), y: y + between(rng, -0.008, 0.008) }), r * between(rng, 0.92, 1.12));
     if (c.amounts.monocle[1]) add('monocle', MONOCLE, MONOCLE.r);
   }
+
+  for (const p of SPORES.slice(0, c.amounts.spore[1])) add('spore', { x: p.x + between(rng, -2, 2), y: p.y + between(rng, -2, 2) }, between(rng, 6.8, 9.2));
+  for (const { x, y, r } of SHROOMS.slice(0, c.amounts.shroom[1])) add('shroom', { x, y }, r * between(rng, 0.92, 1.1));
 
   return finds ? [...items, ...generateRares(c, seed, items)] : items;
 }

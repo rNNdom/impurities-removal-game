@@ -30,6 +30,9 @@ export type Kind =
   | 'comb'
   | 'monocle'
   | 'bell'
+  /** Fungi: pores full of spores, that pop, and mushrooms with their root. */
+  | 'spore'
+  | 'shroom'
   /** The eyebrows themselves: can be shaved off, but never count towards the goal. */
   | 'browcore';
 

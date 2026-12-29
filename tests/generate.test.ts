@@ -29,7 +29,7 @@ const PLAN: Record<string, { kinds: GoalKind[]; total: number }> = {
     total: 1000,
   },
   zib: { kinds: ['blackhead', 'pimple', 'crust', 'dust', 'sebum', 'stone'], total: 175 },
-  seta: { kinds: ['blackhead', 'pimple', 'ingrown', 'brow', 'dust', 'hydration'], total: 215 },
+  seta: { kinds: ['blackhead', 'pimple', 'crust', 'dust', 'hydration', 'spore', 'shroom'], total: 176 },
   vlado: { kinds: ['blackhead', 'pimple', 'brow', 'nose', 'ear', 'crust', 'hydration', 'sebum', 'stone', 'comb', 'monocle'], total: 214 },
   brontes: { kinds: ['blackhead', 'pimple', 'ingrown', 'beard', 'nose', 'crust', 'grime', 'sebum', 'stone', 'bell'], total: 306 },
   triz: {
@@ -75,7 +75,7 @@ describe('generator', () => {
     const misplaced = some.flatMap((seed) =>
       generateItems(c, seed)
         .filter((item) => {
-          if (isTucked(item) || item.kind === 'monocle') return false; // these have places of their own
+          if (isTucked(item) || ['monocle', 'spore', 'shroom'].includes(item.kind)) return false; // these have places of their own
           if (isEyeItem(item)) return !c.eyes.some((e) => inEllipse(item, e, 14)) || onEyeball(c, item);
           if (c.eyes.some((e) => inEllipse(item, e)) || inEllipse(item, c.mouth)) return true;
           if (onSkin.includes(item.kind)) return !isSkin(c, item);

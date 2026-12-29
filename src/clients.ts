@@ -97,7 +97,7 @@ export const CLIENTS: Client[] = [
     lure: 'ferns',
     rumour: 'Hay un señor que solo entra donde hay sombra y plantas de bosque.',
     story: 'Asegura que es contable. Nadie le ha preguntado por el sombrero, y él dice que no lleva sombrero.',
-    request: 'Quíteme las esporas, pero con discreción. La última vez brotó un vecino.',
+    request: 'Quíteme las esporas y arránqueme los brotes, con discreción. La última vez salió un vecino.',
     pay: 280,
     thanks: {
       1: 'He pasado otoños menos duros, caballero.',

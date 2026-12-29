@@ -23,6 +23,8 @@ const FOSSIL_TRAVEL = 500;
 const SQUEEZE_REACH = 9.5;
 /** How far the second nozzle of the vacuum gets. */
 const DOUBLE_REACH = 36;
+/** Seconds between two pores that burst. */
+const POP_REST = 0.055;
 /** Hairs that fill the razor up. */
 const RAZOR_CAPACITY = 60;
 /** Share of a target that comes out when its preparation was skipped. */
@@ -123,6 +125,10 @@ export function diagnose(i: Item, owned?: readonly ToolId[]): Diagnosis {
       return { title: 'Piedra de sebo', advice: 'Está dura como un tonsilolito: tira de ella con las pinzas', tool: 'tweezers' };
     case 'comb':
       return { title: 'Una peineta', advice: 'Levanta la peluca y tira de ella con las pinzas', tool: 'tweezers' };
+    case 'spore':
+      return { title: 'Poro con esporas', advice: 'Pasa el dedo por encima: revientan uno tras otro', tool: 'fingers' };
+    case 'shroom':
+      return { title: 'Hongo con raíz', advice: 'Arráncalo entero con las pinzas', tool: 'tweezers' };
     case 'bell':
       return { title: 'Un cencerro', advice: 'Abre el pliegue y tira de él con las pinzas', tool: 'tweezers' };
     case 'monocle':
@@ -142,6 +148,8 @@ export class Game {
   /** Only for those who have one. It is shut every time they sit down. */
   readonly hideout: Hideout | null;
   private creamLeft = 0;
+  /** Seconds until the next pore may burst. */
+  private popRest = 0;
   /** Taken by the strip that is coming off. */
   private onStrip = 0;
 
@@ -161,7 +169,7 @@ export class Game {
     /** Whether the face hides special finds. A restored visit keeps whatever it had. */
     finds = true,
   ) {
-    this.hideout = !character.sculpture ? null : character.sculpture.hideout === 'lid' ? new Lid() : new Pouch(character.sculpture.hideout);
+    this.hideout = !character.sculpture?.hideout ? null : character.sculpture.hideout === 'lid' ? new Lid() : new Pouch(character.sculpture.hideout);
     this.items = generateItems(character, seed, snapshot ? !!snapshot.finds : finds);
     const ordinary = this.items.filter((i) => !i.rare);
     if (!snapshot || snapshot.hp.length !== ordinary.length) return;
@@ -309,6 +317,7 @@ export class Game {
       case 'cream': return this.moisturise(a, b, travel, radius);
       case 'roller': return this.cool(a, b, travel, radius);
       case 'scraper': return this.scrape(a, b, travel, radius);
+      case 'fingers': return this.pop(a, b, dt, radius);
       case 'brush': {
         const touched = this.within(['dust'], a, b, radius);
         for (const i of touched) this.wear(i, travel / 130, 'brush');
@@ -393,6 +402,17 @@ export class Game {
     const touched = spots.filter((i) => this.isClear(i));
     for (const i of touched) this.wear(i, travel / 75, 'cream');
     return { touched, problem: spots.length && !touched.length ? 'dirty' : undefined };
+  }
+
+  /** Pores of spores burst under the finger one by one, however fast it goes: the rhythm is the point. */
+  private pop(a: Point, b: Point, dt: number, radius: number): PaintResult {
+    this.popRest = Math.max(0, this.popRest - dt);
+    if (this.popRest > 0) return { touched: [] };
+    const [next] = this.within(['spore'], a, b, radius).sort((p, q) => distance(p, a) - distance(q, a));
+    if (!next) return { touched: [] };
+    this.popRest = POP_REST;
+    this.clean(next, 'fingers');
+    return { touched: [next] };
   }
 
   /** What is tucked away has to be uncovered first. */
@@ -640,6 +660,9 @@ export const isHair = (kind: Kind) => HAIRS.has(kind);
 export function hitDistance(item: Item, a: Point, b: Point): number {
   const root = distanceToSegment(item, a, b);
   if (item.rare && !isHair(item.kind)) return Math.max(0, root - item.r);
+  if (item.kind === 'spore') return Math.max(0, root - item.r * 0.6);
+  // By the stem or by the cap, that leans up from it
+  if (item.kind === 'shroom') return Math.max(0, Math.min(root, distanceToSegment({ x: item.x, y: item.y - item.r }, a, b)) - item.r);
   // By its rim: through the middle there is an eye
   if (item.kind === 'monocle') return Math.max(0, Math.abs(root - item.r) - 12);
   if (isTucked(item)) return Math.max(0, root - item.r * 0.8);

@@ -71,6 +71,8 @@ const NEEDS: Record<GoalKind, { all: ToolId[] } | { any: ToolId[] }> = {
   stone: { all: ['clamp', 'tweezers'] },
   comb: { all: ['clamp', 'tweezers'] },
   monocle: { all: ['tweezers'] },
+  spore: { all: ['fingers'] },
+  shroom: { all: ['tweezers'] },
   bell: { all: ['clamp', 'tweezers'] },
 };
 

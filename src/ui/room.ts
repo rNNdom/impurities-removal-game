@@ -37,7 +37,7 @@ export interface Room {
 /** The waiting line and, below it, the file of the selected client. */
 export function createRoom(
   root: HTMLElement,
-  actions: { select: (id: ClientId) => void; serve: (id: ClientId) => void; shop: () => void; decorate: () => void },
+  actions: { select: (id: ClientId) => void; serve: (id: ClientId) => void; shop: () => void; decorate: () => void; softHoles: () => void },
 ): Room {
   const seats = new Map<ClientId, Seat>();
   const line = h('div', { class: 'hub-line', role: 'tablist', 'aria-label': 'Clientes en espera' });
@@ -87,12 +87,16 @@ export function createRoom(
       else actions.serve(card.id);
     });
 
+    const holes = card.softHoles !== undefined && h('button', { type: 'button', class: 'hub-holes', role: 'switch', 'aria-checked': String(card.softHoles) },
+      h('span', {}, 'Suavizar los agujeros'), h('small', {}, 'Trae piel con agujeritos. Actívalo si te incomodan.'));
+    if (holes) holes.addEventListener('click', actions.softHoles);
+
     file.setAttribute('aria-labelledby', `hub-seat-${card.id}`);
     file.replaceChildren(
       h('div', { class: 'hub-story' },
         h('h3', {}, away ? '¿Quién será?' : card.name),
         h('p', { class: 'hub-title' }, card.title),
-        ...(away ? [h('p', { class: 'hub-rumour' }, card.request)] : [h('blockquote', {}, card.request), h('p', {}, card.story)])),
+        ...(away ? [h('p', { class: 'hub-rumour' }, card.request)] : [h('blockquote', {}, card.request), h('p', {}, card.story), holes])),
       h('div', { class: 'hub-deal' },
         h('dl', {},
           h('div', {}, h('dt', {}, 'Paga'),
@@ -127,9 +131,10 @@ export function createRoom(
       const signature = JSON.stringify({ ...card, portrait: null });
       if (!card || signature === previous) return;
       previous = signature;
-      const focused = file.contains(document.activeElement) && file !== document.activeElement;
+      const { activeElement } = document;
+      const focused = file.contains(activeElement) && file !== activeElement && (activeElement!.classList.contains('hub-holes') ? '.hub-holes' : '.hub-serve');
       drawFile(card, clients);
-      if (focused) file.querySelector('button')?.focus({ preventScroll: true });
+      if (focused) file.querySelector<HTMLElement>(focused)?.focus({ preventScroll: true });
     },
   };
 }
