@@ -72,7 +72,7 @@ let current: ClientId | null = 'marta';
 let decor = newDecor();
 const tools = new Set<ToolId>(['brush', 'gauze', 'tweezers', 'needle', 'fingers', 'roller']);
 const bought = new Set(['roller']);
-let portrait: string | undefined;
+let portrait: HTMLCanvasElement | undefined;
 let sound = true;
 
 const CONTENTS: Record<string, [GoalKind, number][]> = {
@@ -142,7 +142,7 @@ if (options.get('icons') !== '0') {
     const face = Object.assign(document.createElement('canvas'), { width: 400, height: 480 });
     scene.resize(400, 480, 1);
     scene.portraits([{ game, canvas: face }]);
-    portrait = face.toDataURL();
+    portrait = face;
   }
 }
 
@@ -218,7 +218,7 @@ finishDialog.addEventListener('close', () => finishDialog.returnValue === 'ok' &
 const hud = document.createElement('div');
 hud.className = 'visit-hud';
 $('stage').append(hud);
-$('stage').style.background = portrait ? `url(${portrait}) center / contain no-repeat` : '';
+$('stage').style.background = portrait ? `url(${portrait.toDataURL()}) center / contain no-repeat` : '';
 const audio = new Sound();
 const widget = createJarWidget(hud);
 const meter = createComboMeter(hud);

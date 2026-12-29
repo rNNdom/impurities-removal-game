@@ -113,7 +113,7 @@
   box-shadow: 0 0 0 2px var(--steel-dark);
   transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s;
 }
-.hub-portrait img, .hub-face { display: block; width: 100%; height: 100%; object-fit: cover; }
+.hub-portrait canvas, .hub-face { display: block; width: 100%; height: 100%; object-fit: cover; }
 .hub-seat:hover .hub-portrait { transform: translateY(-4px); }
 .hub-seat[aria-selected='true'] .hub-portrait {
   transform: translateY(-6px);

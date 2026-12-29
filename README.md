@@ -109,6 +109,8 @@ Pasarse de fuerza o afeitar a contrapelo irrita la piel y baja la calificación.
 
 `/ui-demo.html` abre la sala, la tienda, la colección, el cobro y las piezas de la visita con datos de mentira. Solo existe en desarrollo.
 
+Con `?medir` en la dirección, el juego muestra en pantalla cuánto tarda cada paso y cada vez que la página deja de responder, para diagnosticar equipos que no se tienen a mano. No envía nada.
+
 ## Agregar un personaje
 
 1. **La cara.** En `src/character.ts`, crea un `Character` a partir de otro (`{ ...DON_POPI, id: 'ana', ... }`) y agrégalo a `CHARACTERS`. Colores, relieve, párpados, cejas, toalla y cantidades son parte del preset; un tipo de impureza en `[0, 0]` no aparece. Con pocas impurezas de un tipo, sube su separación en `gaps`.

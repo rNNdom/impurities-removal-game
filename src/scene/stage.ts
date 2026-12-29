@@ -17,6 +17,7 @@ import { Batch } from './batch';
 import { createClogGeometry, createClogMaterial } from './clog';
 import { createBust, createEar, createEye, createHeadGeometry, createLocks, createSculptedEye, createTowel, type Eye } from './body';
 import { createChair, createDecor, createSample } from './decor';
+import { timed } from '../timing';
 import { SkinLayers } from './layers';
 import { createFind, createTrophy, pullLength, type FindLook, type FindModel, type Trophy } from './finds';
 import { Growths } from './growths';
@@ -289,8 +290,11 @@ export class Stage {
 
   private async compiled(...what: [content: THREE.Object3D, scene: THREE.Scene][]): Promise<void> {
     this.preparing++;
+    const ready = timed('  materiales');
     try {
+      const asked = timed('  pedir materiales');
       for (const [content, scene] of what) this.renderer.compile(content, this.camera, scene);
+      asked();
       this.keepPrograms();
       // Past this it is drawn anyway, waiting for whatever is left
       const until = performance.now() + 15_000;
@@ -298,12 +302,15 @@ export class Stage {
       while (!this.lost && performance.now() < until && pending()) await new Promise((resolve) => setTimeout(resolve, 20));
     } finally {
       this.preparing--;
+      ready();
     }
   }
 
   /** Puts this game in front and gets everything ready to draw it. */
   prepare(game: Game): Promise<void> {
+    const loaded = timed(`  colocar a ${game.character.name}`);
     this.load(game);
+    loaded();
     return this.compiled([this.scene, this.scene]);
   }
 
@@ -327,6 +334,9 @@ export class Stage {
   }
 
   /** The system took the graphics card away, usually for being too busy. Whatever is drawn meanwhile comes out empty. */
+  get context() {
+    return this.renderer.getContext();
+  }
   get lost(): boolean {
     return this.renderer.getContext().isContextLost();
   }

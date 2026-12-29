@@ -1,4 +1,4 @@
-import { h, svg } from './dom';
+import { copyCanvas, h, svg } from './dom';
 
 const SKIN = ['#e0a375', '#c98a5e', '#f0c39c', '#9c6644', '#d99a6c'];
 const TOWEL = ['#ee6c5b', '#f7fbf8', '#f3bd45', '#6fb3a0', '#b93d30'];
@@ -31,24 +31,21 @@ const shadow = () => svg('0 0 100 120', 'hub-face',
   '<path d="M41 52q1-10 10-10 9 0 9 8 0 5-5 8-4.500 3-4.500 8M50.500 75v1" fill="none" stroke="#bcd8cd" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>');
 
 /** Decorative: the name is always written next to it. */
-export function createPortrait(id: string): { element: HTMLElement; set: (url?: string, unknown?: boolean) => void } {
+export function createPortrait(id: string): { element: HTMLElement; set: (picture?: HTMLCanvasElement, unknown?: boolean) => void } {
   const element = h('span', { class: 'hub-portrait' }, placeholder(id));
-  let current: string | undefined | null;
+  let current: HTMLCanvasElement | undefined | null;
   return {
     element,
-    set(url, unknown = false) {
+    set(picture, unknown = false) {
       if (unknown) {
         if (current !== null) element.replaceChildren(shadow());
         current = null;
         return;
       }
-      if (url === current) return;
-      current = url;
-      if (!url) return element.replaceChildren(placeholder(id));
-      const image = h('img', { alt: '', draggable: 'false' });
-      image.addEventListener('load', () => url === current && element.replaceChildren(image));
-      image.addEventListener('error', () => url === current && element.replaceChildren(placeholder(id)));
-      image.src = url;
+      if (picture === current) return;
+      current = picture;
+      // As it is: turned into the address of an image, the browser would have to encode it, fetch it and decode it
+      element.replaceChildren(picture ? copyCanvas(picture) : placeholder(id));
     },
   };
 }

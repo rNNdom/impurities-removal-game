@@ -189,7 +189,7 @@ export interface ClientCard {
   /** This client has an unfinished visit. */
   inProgress: boolean;
   /** Image URL of the face, if there is one. */
-  portrait?: string;
+  portrait?: HTMLCanvasElement;
 }
 
 export interface ShopCard {

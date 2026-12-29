@@ -4,7 +4,7 @@ import * as synth from './synth';
 import { isPimple, type Item, type Rare, type ToolId } from './types';
 
 const ONE_SHOTS = {
-  plip: synth.plip, splurt: synth.splurt, pluck: synth.pluck, key: synth.key, tick: synth.tick, bubble: synth.bubble,
+  drop: synth.drop, plop: synth.plop, plip: synth.plip, splurt: synth.splurt, pluck: synth.pluck, key: synth.key, tick: synth.tick, bubble: synth.bubble,
   bar: synth.bar, dollop: synth.dollop, glob: synth.glob, peel: synth.peel, rinse: synth.rinse,
   coins: synth.coins, counter: synth.counter,
   note: synth.note, step: synth.step, hush: synth.hush, find: synth.find, findGolden: synth.findGolden, jarFull: synth.jarFull,
@@ -14,7 +14,7 @@ const TUNED = new Set<keyof typeof ONE_SHOTS>(['bar', 'note', 'step', 'find', 'f
 /** Several takes of each, so a long session does not sound like one sample on repeat. */
 const TAKES = 5;
 
-const LOOPS = { smear: synth.smearLoop, glide: synth.glideLoop, air: synth.airLoop, purr: synth.purrLoop, honey: synth.honeyLoop };
+const LOOPS = { smear: synth.smearLoop, glide: synth.glideLoop, air: synth.airLoop, purr: synth.purrLoop, honey: synth.honeyLoop, rub: synth.rubLoop };
 
 interface Voice {
   loop: keyof typeof LOOPS;
@@ -32,7 +32,7 @@ const HELD: Partial<Record<ToolId, Voice>> = {
 /** Tools that only sound while moving, louder the faster they go. */
 const MOVED: Partial<Record<ToolId, Voice>> = {
   cream: { loop: 'smear', volume: 0.32, pitch: 1 },
-  gauze: { loop: 'glide', volume: 0.13, pitch: 0.95 },
+  gauze: { loop: 'rub', volume: 0.42, pitch: 1 },
   brush: { loop: 'glide', volume: 0.1, pitch: 1.35 },
   razor: { loop: 'glide', volume: 0.12, pitch: 1.15 },
   roller: { loop: 'glide', volume: 0.12, pitch: 0.6 },
@@ -45,11 +45,8 @@ const MOVED: Partial<Record<ToolId, Voice>> = {
 
 const PENTATONIC = [0, 2, 4, 7, 9, 12];
 const semitones = (n: number) => 2 ** (n / 12);
-/** Follow-ups of an extraction, "po-pop" style: delay in seconds, pitch and volume relative to the first. */
-const FOLLOW_UPS = [
-  { delay: 0.034, pitch: 0.8, volume: 0.8 },
-  { delay: 0.07, pitch: 0.66, volume: 0.7 },
-];
+/** An extraction is two drops: the second, smaller, is the splash of the first. Delay in seconds, the rest relative to it. */
+const SECOND_DROP = { delay: 0.085, pitch: 1.28, volume: 0.62 };
 /** Shortest gap between knocks, in seconds: many at once turn into a rattle instead of one loud hit. */
 const KNOCK_GAP = 0.042;
 
@@ -72,12 +69,17 @@ export function comboVoices(count: number): { pitch: number; volume: number }[] 
 }
 
 interface Hit {
-  sound: 'splurt' | 'plip' | 'pluck' | 'tick' | 'dollop' | 'key';
+  sound: 'drop' | 'plop' | 'plip' | 'pluck' | 'tick' | 'dollop' | 'key';
   volume: number;
   pitch: number;
   /** Seconds. */
   delay: number;
 }
+
+const twoDrops = (sound: 'drop' | 'plop', volume: number, pitch: number, apart = 0): Hit[] => [
+  { sound, volume, pitch, delay: 0 },
+  { sound, volume: volume * SECOND_DROP.volume, pitch: pitch * SECOND_DROP.pitch, delay: SECOND_DROP.delay + apart },
+];
 
 /**
  * Knocks of a special find giving in little by little, one phase at a time: the everyday ones, scaled.
@@ -86,17 +88,13 @@ interface Hit {
 export function phaseHits({ id }: Rare, step: number, steps: number): Hit[] {
   const progress = steps > 1 ? clamp((step - 1) / (steps - 1), 0, 1) : 1;
   switch (id) {
-    // Another stretch of plug: three pops, longer and deeper as the thick end comes out
+    // Another stretch of plug: two drops, further apart and deeper as the thick end comes out
     case 'giant':
-      return [0, 1, 2].map((i) => ({
-        sound: 'plip', volume: (0.7 + 0.2 * progress) * [1, 0.85, 0.75][i], pitch: (0.82 - 0.2 * progress) * [1, 0.82, 0.68][i], delay: i * (0.036 + 0.01 * progress),
-      }));
+      return twoDrops('drop', 0.7 + 0.2 * progress, 0.82 - 0.2 * progress, 0.02 * progress);
     // Each eruption is bigger than the last, and leaves something creamy behind
     case 'volcano':
       return [
-        ...Array.from({ length: 2 + Math.round(progress * 2) }, (_, i): Hit => ({
-          sound: 'splurt', volume: (0.75 + 0.2 * progress) * 0.88 ** i, pitch: (0.95 - 0.2 * progress) * 0.86 ** i, delay: i * 0.038,
-        })),
+        ...twoDrops('plop', 0.75 + 0.2 * progress, 0.9 - 0.2 * progress),
         { sound: 'dollop', volume: 0.35 + 0.15 * progress, pitch: 0.8 - 0.12 * progress, delay: 0.17 },
       ];
     // A chip flies off, and the core sounds more hollow every time
@@ -201,7 +199,7 @@ export class Sound {
   }
 
   /** Like play(), but queued behind other knocks. Dropped if it would lag too far behind the action. */
-  private knock(name: keyof typeof ONE_SHOTS, volume: number, pitch: number, patience: number, pops = 1): void {
+  private knock(name: keyof typeof ONE_SHOTS, volume: number, pitch: number, patience: number, twice = false): void {
     const ctx = this.ready();
     if (!ctx) return;
     this.takesOf(ctx, name); // rendered before reading the clock, or the first series comes out uneven
@@ -209,10 +207,9 @@ export class Sound {
     if (at - ctx.currentTime > patience) return;
     this.nextKnock = at + KNOCK_GAP * (0.85 + Math.random() * 0.3);
     this.play(name, volume, pitch, at - ctx.currentTime);
-    for (const next of FOLLOW_UPS.slice(0, pops - 1)) {
-      this.play(name, volume * next.volume, pitch * next.pitch, at - ctx.currentTime + next.delay);
-      this.nextKnock = at + next.delay + KNOCK_GAP;
-    }
+    if (!twice) return;
+    this.play(name, volume * SECOND_DROP.volume, pitch * SECOND_DROP.pitch, at - ctx.currentTime + SECOND_DROP.delay);
+    this.nextKnock = at + SECOND_DROP.delay + KNOCK_GAP;
   }
 
   private texture(tool: ToolId, voice: Voice): Texture | null {
@@ -290,55 +287,58 @@ export class Sound {
   }
 
   cleaned(item: Item, tool: ToolId): void {
-    // Two pops, or three for the big ones. A strip already takes out many at once: one each.
-    const pops = tool === 'strip' ? 1 : item.kind === 'pimple' || (item.kind === 'blackhead' && item.r > 2.8) ? 3 : 2;
+    // Always two drops. A strip already takes out many at once: one each
+    const twice = tool !== 'strip';
     switch (item.kind) {
       case 'boil':
-        this.play('splurt', 1, 0.62);
+        this.play('splurt', 0.7, 0.62);
         this.play('glob', 0.8, 0.7, 0.05);
         this.play('dollop', 0.6, 0.7, 0.2);
-        return this.knock('splurt', 0.9, 0.55, 0.6, 3);
+        return this.knock('plop', 1, 0.68, 0.6, true);
       case 'duck':
         // A squeak, as far as something full of spit can squeak
         this.play('glob', 0.7, 0.9);
         this.play('bubble', 0.4, 0.7, 0.16);
         this.play('bubble', 0.34, 0.95, 0.27);
-        return this.knock('plip', 0.8, 0.85, 0.4, 3);
-      case 'pimple': return this.knock('splurt', 0.95, extractionPitch(item), 0.6, pops);
-      case 'blackhead': return this.knock('plip', 0.85, extractionPitch(item), 0.6, pops);
+        return this.knock('drop', 0.8, 0.85, 0.4, true);
+      case 'pimple': return this.knock('plop', 0.95, extractionPitch(item), 0.6, twice);
+      case 'blackhead': return this.knock('drop', 0.85, extractionPitch(item), 0.6, twice);
       case 'sebum': {
         this.play('glob', 0.75, 1.25 - clamp((item.r - 15) / 18, 0, 1) * 0.4);
-        return this.knock('splurt', 0.5, 0.8, 0.4, 2);
+        return this.knock('plop', 0.5, 0.8, 0.4, true);
       }
       case 'stone':
         // Dry and hard, but it leaves a soft hole behind
         this.play('key', 0.5, 1.15);
         this.play('glob', 0.35, 1.35, 0.06);
-        return this.knock('plip', 0.8, 0.8, 0.4, 3);
+        return this.knock('drop', 0.8, 0.8, 0.4, true);
       case 'spore': {
-        // Bubble wrap made of wood: each one a little higher, and round again
+        // A leaking tap that keeps a tune: each one a little higher, and round again
         const now = performance.now();
         this.streak.count = now - this.streak.at < 700 ? this.streak.count + 1 : 0;
         this.streak.at = now;
-        return this.knock('plip', 0.8, 0.78 * semitones(PENTATONIC[this.streak.count % PENTATONIC.length]), 0.12, 2);
+        return this.knock('drop', 0.8, 0.78 * semitones(PENTATONIC[this.streak.count % PENTATONIC.length]), 0.12, true);
       }
       case 'shroom':
         this.play('glob', 0.6, 1.05);
         this.play('peel', 0.22, 0.8);
-        return this.knock('splurt', 0.9, 1, 0.4, 3);
+        return this.knock('plop', 0.9, 1, 0.4, true);
       case 'bell':
         // Never the ring of metal: it is still full of grease
         this.play('glob', 0.7, 0.75);
         this.play('bar', 0.4, 0.75, 0.14);
         this.play('bar', 0.28, 0.75, 0.42);
-        return this.knock('splurt', 0.8, 0.8, 0.4, 3);
+        return this.knock('plop', 0.8, 0.8, 0.4, true);
       case 'comb':
       case 'monocle':
         // Metal that has been stuck in grease for centuries
         this.play('glob', 0.6, 0.85);
         this.play('coins', 0.35, 1.1, 0.12);
-        return this.knock('plip', 0.8, 0.7, 0.4, 3);
-      case 'ingrown': return this.knock('pluck', 0.8, 0.8, 0.4, pops);
+        return this.knock('drop', 0.8, 0.7, 0.4, true);
+      case 'ingrown':
+        // The tug of the hair, and it is out
+        this.play('pluck', 0.5, 0.8);
+        return this.knock('drop', 0.75, 0.85, 0.4, true);
       case 'crust':
       case 'grime':
       case 'dust':

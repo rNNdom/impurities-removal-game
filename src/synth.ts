@@ -98,6 +98,29 @@ export function splurt(rate: number, rng: Rng): Float32Array {
   return thock(rate, rng, between(rng, 135, 150), 0.034);
 }
 
+/**
+ * A drop falling into water: the touch of it on the surface and, right after, the bubble it traps, whose note climbs as
+ * it closes. A little of the wooden knock stays underneath, or it would have no weight.
+ */
+function waterDrop(rate: number, rng: Rng, frequency: number, decay: number): Float32Array {
+  const out = new Float32Array(Math.floor((0.012 + decay * 6.5) * rate));
+  addBubble(out, rate, { at: 0, frequency: frequency * 1.9, climb: -0.1, decay: 0.0035, volume: 0.3 });
+  addBubble(out, rate, { at: 0.009, frequency, climb: between(rng, 0.42, 0.52), decay, volume: 1 });
+  addBubble(out, rate, { at: 0.012, frequency: frequency * 2.05, climb: 0.5, decay: decay * 0.4, volume: 0.14 });
+  mix(out, rate, thock(rate, rng, frequency * 0.55, 0.016), 0, 0.4);
+  return normalise(out, 0.85);
+}
+
+/** A small plug leaving its pore, as a drop of water. */
+export function drop(rate: number, rng: Rng): Float32Array {
+  return waterDrop(rate, rng, between(rng, 330, 370), 0.026);
+}
+
+/** The same for a pimple: a fat drop into deeper water. */
+export function plop(rate: number, rng: Rng): Float32Array {
+  return waterDrop(rate, rng, between(rng, 205, 230), 0.04);
+}
+
 /** A hair sliding out of its root: a breath of friction, then the knock of the release. */
 export function pluck(rate: number, rng: Rng): Float32Array {
   const knock = thock(rate, rng, between(rng, 290, 320), 0.015);
@@ -240,6 +263,19 @@ export function rinse(rate: number, rng: Rng): Float32Array {
 export function glideLoop(rate: number, rng: Rng): Float32Array {
   const out = dullNoise(Math.floor(2.5 * rate), rate, 520, rng);
   for (let i = 0; i < out.length; i++) out[i] *= 0.8 + 0.2 * Math.sin((TAU * 6 * i) / out.length);
+  return normalise(out, 0.8);
+}
+
+/** Loop: damp gauze rubbing. The weave catches and lets go, in short uneven tugs; without them it would be just air. */
+export function rubLoop(rate: number, rng: Rng): Float32Array {
+  const seconds = 2.4;
+  const out = dullNoise(Math.floor(seconds * rate), rate, 850, rng);
+  const tugs = new Float32Array(out.length);
+  for (let at = 0; at < seconds; at += between(rng, 0.05, 0.11)) {
+    const [start, length, strength] = [Math.floor(at * rate), Math.floor(between(rng, 0.05, 0.1) * rate), between(rng, 0.4, 1)];
+    for (let i = 0; i < length; i++) tugs[(start + i) % out.length] += strength * Math.sin((Math.PI * i) / length) ** 2;
+  }
+  for (let i = 0; i < out.length; i++) out[i] *= 0.35 + 0.65 * Math.min(1, tugs[i]);
   return normalise(out, 0.8);
 }
 

@@ -86,7 +86,21 @@ describe('synth', () => {
     expect(loudness(synth.note(RATE, createRng(6))) * 0.09).toBeLessThan(loudness(synth.plip(RATE, createRng(6))) * 0.85 * 0.4);
   });
 
+  it('a drop of water climbs in pitch as it fades, and lasts longer than a knock', () => {
+    for (const make of [synth.drop, synth.plop]) {
+      const data = make(RATE, createRng(5));
+      const part = (from: number, to: number) => brightness(data.slice(Math.floor(from * RATE), Math.floor(to * RATE)));
+      expect(part(0.045, 0.085)).toBeGreaterThan(part(0.01, 0.035) * 1.2);
+    }
+  });
+
+  it('gauze is heard over the other things that glide', () => {
+    // Volumes used in src/audio.ts
+    expect(loudness(synth.rubLoop(RATE, createRng(6))) * 0.42).toBeGreaterThan(loudness(synth.glideLoop(RATE, createRng(6))) * 0.13 * 2);
+  });
+
   it('pimples knock deeper than blackheads', () => {
+    expect(brightness(synth.plop(RATE, createRng(5)))).toBeLessThan(brightness(synth.drop(RATE, createRng(5))));
     expect(brightness(synth.splurt(RATE, createRng(5)))).toBeLessThan(brightness(synth.plip(RATE, createRng(5))));
   });
 });

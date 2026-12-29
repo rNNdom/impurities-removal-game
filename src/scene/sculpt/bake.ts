@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { DepthMap } from '../../depth';
 import { SCULPT } from '../../hideout';
+import { timed } from '../../timing';
 import tools from './tools.glsl?raw';
 
 export interface Part {
@@ -115,13 +116,15 @@ async function link(gl: WebGL2RenderingContext, fragments: string[]): Promise<We
     return result;
   });
   const start = performance.now();
-  for (const result of programs) {
+  for (const [i, result] of programs.entries()) {
+    const linked = timed(`  compilar escultura ${i + 1}/${programs.length}`);
     while (parallel && !gl.isContextLost() && !gl.getProgramParameter(result, parallel.COMPLETION_STATUS_KHR)) {
       if (performance.now() - start > PATIENCE) throw new Error('The sculpture takes too long to prepare');
       await breathe(30);
     }
     if (!gl.getProgramParameter(result, gl.LINK_STATUS))
       throw new Error(gl.getAttachedShaders(result)?.map((s) => gl.getShaderInfoLog(s)).join('\n') || 'The sculpture could not be prepared');
+    linked();
   }
   return programs;
 }
@@ -151,11 +154,15 @@ export async function bake(sculpture: string, parts: Part[], frontPart: number):
     const geometries: THREE.BufferGeometry[] = [];
     for (const part of parts) {
       const size = part.max.map((v, i) => Math.ceil((v - part.min[i]) / part.cell) + 1) as [number, number, number];
+      const done = timed(`  esculpir parte ${part.id}`);
       const field = await sample(gl, volume, part, size);
       const { positions, index } = surfaceNets(field, size, part);
       geometries.push(await dress(gl, surface, part, positions, index));
+      done();
     }
+    const measured = timed('  medir profundidad');
     const depth = await measure(gl, front, frontPart);
+    measured();
     // Without a context everything reads as empty
     if (gl.isContextLost()) throw new Error('The graphics card gave up');
     return { geometries, depth };

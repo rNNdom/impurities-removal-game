@@ -19,6 +19,7 @@ import { prepareSculpture, sculptureOf } from './scene/sculpt';
 import { Stage } from './scene/stage';
 import { isUnderStrip } from './strip';
 import { loadSoftHoles, loadSound, saveGame, saveSoftHoles, saveSound } from './storage';
+import { showTimings, timed } from './timing';
 import { GOALS, labelOf, TOOLS, toolById, type Tool } from './tools';
 import type { GoalKind, Item, Point, Rare, ToolId } from './types';
 import { createCoinBadge } from './ui/coins';
@@ -54,7 +55,7 @@ const sound = new Sound();
 sound.enabled = loadSound();
 
 // --- Lobby -----------------------------------------------------------------
-const portraits = new Map<ClientId, string>();
+const portraits = new Map<ClientId, HTMLCanvasElement>();
 const icons = new Map<ToolId, HTMLCanvasElement>();
 let inLobby = true;
 /** Until the scene is ready, remembers who was chosen. */
@@ -113,7 +114,10 @@ function createStage(): Stage {
     throw error;
   }
 }
+const built = timed('montar la escena');
 const stage = createStage();
+built();
+showTimings(stage.context);
 
 let lostTimer = 0;
 canvas.addEventListener('webglcontextlost', () => {
@@ -638,7 +642,8 @@ function paint(p: Point, dt: number): void {
   const travel = distance(last, p);
   const result = game.paint(tool, last, p, dt, reach());
   const { problem, touched } = result;
-  if (travel > 0.5 && tool.id !== 'fingers' && (!problem || problem === 'grain')) sound.glide(tool.id, travel / Math.max(dt, 0.004));
+  // Gauze rubs all the same when it is dirty or too fast
+  if (travel > 0.5 && tool.id !== 'fingers' && (!problem || problem === 'grain' || tool.id === 'gauze')) sound.glide(tool.id, travel / Math.max(dt, 0.004));
   if (!problem || problem === 'grain') stage.stroke(tool.id, last, p, touched, travel);
   if (problem === 'grain' && Math.random() < 0.1) game.hurt(p, 0.4);
   if (problem && problemShown !== problem) {
@@ -1259,10 +1264,12 @@ async function drawPortraits(): Promise<void> {
     warm.add(client.id);
     if (!inLobby || document.querySelector('dialog[open]')) break;
     stage.softHoles = true;
+    const drawn = timed(`dibujar a ${client.name}`);
     stage.portraits([{ game: sampleOf(client), canvas: face }], { keepFace: false, plain: true });
+    drawn();
     stage.softHoles = wasSoft; // sitting down loads the visit again
     if (stage.lost) break; // an empty picture would stay for good
-    portraits.set(client.id, face.toDataURL('image/webp', 0.9));
+    portraits.set(client.id, face);
     refreshLobby();
   }
   drawing = false;
