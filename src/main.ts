@@ -8,6 +8,7 @@ import { clientById, CLIENTS } from './clients';
 import type { Client, ClientId, DecorId, Stars } from './contracts';
 import { anchor, diagnose, Game, Grip, hitDistance, isHair, LET_GO, suction, type Problem } from './game';
 import { clamp, distance } from './geometry';
+import { DECOR } from './decor';
 import { depthOf } from './depth';
 import { hasArrived } from './economy';
 import { isBelonging, isTucked } from './hideout';
@@ -139,6 +140,7 @@ softHoles = () => stage.softHoles;
 const pictures = new Map<string, HTMLCanvasElement>();
 const wantedPictures = new Map<string, () => HTMLCanvasElement>();
 let picturing = false;
+let decorReady: Promise<void> | null = null;
 const pictureKey = ({ id, golden }: Rare) => `${id}:${golden}`;
 
 function pictureFor(key: string, draw: () => HTMLCanvasElement): HTMLCanvasElement | null {
@@ -165,8 +167,11 @@ decorated();
 /** One at a time, letting the page breathe in between, and never in the middle of a visit. */
 async function drawPictures(): Promise<void> {
   picturing = true;
+  decorReady ??= stage.prepareDecor(DECOR.map((d) => d.id));
+  await decorReady;
   for (;;) {
     await new Promise((resolve) => setTimeout(resolve, 50));
+    if (stage.preparing) continue;
     const [next] = wantedPictures;
     if (!next || !inLobby || stage.lost) break;
     const [key, draw] = next;
@@ -297,6 +302,7 @@ for (const t of TOOLS) {
   icon.setAttribute('aria-hidden', 'true');
   icons.set(t.id, icon);
 }
+await stage.prepareTools(icons.keys());
 stage.icons(icons);
 
 /** Only what the player owns. */
@@ -1118,14 +1124,22 @@ function closeVisit(): void {
 }
 
 let modelling = false;
+/** Sculpted clients that can be drawn without making the page wait. */
+const warm = new Set<ClientId>();
 serve = (id) => {
   const character = characterOf(clientById(id));
-  if (character.sculpture && !sculptureOf(character)) {
+  if (character.sculpture && !(sculptureOf(character) && warm.has(id))) {
     if (modelling) return;
     modelling = true;
     toast('Se está acomodando en la silla…');
     void prepareSculpture(character)
-      .then(() => inLobby && serve(id), () => toast('Este dispositivo no puede mostrar a este cliente.'))
+      .then(async () => {
+        if (inLobby) await stage.prepare(sampleOf(clientById(id)));
+        warm.add(id);
+        modelling = false;
+        if (inLobby) serve(id);
+      })
+      .then(() => {}, () => toast('Este dispositivo no puede mostrar a este cliente.'))
       .finally(() => (modelling = false));
     return;
   }
@@ -1238,6 +1252,12 @@ async function drawPortraits(): Promise<void> {
     const face = Object.assign(document.createElement('canvas'), { width: 340, height: 408 });
     // Portraits never show holes: they come before anyone could have asked not to see them
     const wasSoft = stage.softHoles;
+    stage.softHoles = true;
+    const ready = stage.prepare(sampleOf(client));
+    stage.softHoles = wasSoft;
+    await ready;
+    warm.add(client.id);
+    if (!inLobby || document.querySelector('dialog[open]')) break;
     stage.softHoles = true;
     stage.portraits([{ game: sampleOf(client), canvas: face }], { keepFace: false, plain: true });
     stage.softHoles = wasSoft; // sitting down loads the visit again

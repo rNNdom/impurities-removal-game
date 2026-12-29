@@ -128,6 +128,16 @@ async function link(gl: WebGL2RenderingContext, fragments: string[]): Promise<We
 
 const breathe = (milliseconds = 0) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
+/** Lets the page go on, but only once it has been kept waiting for about a frame: stopping costs time too. */
+function pacer(): () => Promise<void> {
+  let since = performance.now();
+  return async () => {
+    if (performance.now() - since < 12) return;
+    await breathe();
+    since = performance.now();
+  };
+}
+
 /** Turns the sculpture into meshes, on this device and when loading: there is no model file. */
 export async function bake(sculpture: string, parts: Part[], frontPart: number): Promise<{ geometries: THREE.BufferGeometry[]; depth: DepthMap }> {
   const canvas = document.createElement('canvas');
@@ -173,6 +183,7 @@ async function sample(gl: WebGL2RenderingContext, program: WebGLProgram, part: P
   const z = gl.getUniformLocation(program, 'uZ');
   const slab = new Uint8Array(nx * ny * 4);
   const field = new Uint8Array(nx * ny * nz);
+  const pause = pacer();
   for (let from = 0; from < nz; from += 4) {
     gl.uniform1i(z, from);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -181,7 +192,7 @@ async function sample(gl: WebGL2RenderingContext, program: WebGLProgram, part: P
       const base = (from + k) * nx * ny;
       for (let i = 0; i < nx * ny; i++) field[base + i] = slab[i * 4 + k];
     }
-    if (from % 16 === 0) await breathe();
+    await pause();
   }
   gl.deleteTexture(texture);
   return field;
@@ -200,13 +211,14 @@ async function measure(gl: WebGL2RenderingContext, program: WebGLProgram, part: 
   const pixels = new Uint8Array(map.columns * map.rows * 4);
   // In strips: Windows resets a graphics card that is busy for two seconds with the same thing
   const strip = 24;
+  const pause = pacer();
   gl.enable(gl.SCISSOR_TEST);
   for (let from = 0; from < map.rows; from += strip) {
     const rows = Math.min(strip, map.rows - from);
     gl.scissor(0, from, map.columns, rows);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.readPixels(0, from, map.columns, rows, gl.RGBA, gl.UNSIGNED_BYTE, pixels, from * map.columns * 4);
-    await breathe();
+    await pause();
   }
   gl.disable(gl.SCISSOR_TEST);
   gl.deleteTexture(texture);
@@ -272,19 +284,21 @@ async function dress(gl: WebGL2RenderingContext, program: WebGLProgram, part: Pa
   gl.uniform1f(gl.getUniformLocation(program, 'uCell'), part.cell);
   gl.viewport(0, 0, POINTS, rows);
   gl.enable(gl.SCISSOR_TEST);
-  for (let from = 0; from < rows; from += 16) {
-    gl.scissor(0, from, POINTS, 16);
+  const [a, b, c] = [0, 1, 2].map(() => new Uint8Array(POINTS * rows * 4));
+  const strip = 8;
+  const pause = pacer();
+  for (let from = 0; from < rows; from += strip) {
+    const height = Math.min(strip, rows - from);
+    gl.scissor(0, from, POINTS, height);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.flush();
-    await breathe();
+    // Read as it goes: all of it at the end would be a single long wait for everything still to be drawn
+    [a, b, c].forEach((pixels, slot) => {
+      gl.readBuffer(gl.COLOR_ATTACHMENT0 + slot);
+      gl.readPixels(0, from, POINTS, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels, from * POINTS * 4);
+    });
+    await pause();
   }
   gl.disable(gl.SCISSOR_TEST);
-  const [a, b, c] = [0, 1, 2].map((slot) => {
-    const pixels = new Uint8Array(POINTS * rows * 4);
-    gl.readBuffer(gl.COLOR_ATTACHMENT0 + slot);
-    gl.readPixels(0, 0, POINTS, rows, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-    return pixels;
-  });
   gl.readBuffer(gl.COLOR_ATTACHMENT0);
   for (const slot of [1, 2]) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + slot, gl.TEXTURE_2D, null, 0);
   for (const texture of [...textures, points]) gl.deleteTexture(texture);

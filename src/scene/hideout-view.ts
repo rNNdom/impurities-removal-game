@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { isTucked, SCULPT, type Hideout, type Vector } from '../hideout';
 import type { Item, Point } from '../types';
+import { probe } from './probe';
 import type { SkinUniforms } from './skin';
 import { noise } from './strand';
 import { createClamp, type ClampModel } from './tool-models';
@@ -106,11 +107,11 @@ export abstract class HideoutView {
   clean = 0;
 
   constructor(readonly hideout: Hideout, items: Item[], skin: THREE.Mesh, own: Partial<Record<Item['kind'], THREE.Mesh>> = {}) {
-    const ray = new THREE.Raycaster();
     const inwards = this.outwards().negate();
     const START = 1.1;
     skin.updateMatrixWorld();
     this.amount = items.filter(isTucked).length;
+    const resting: { piece: Piece; r: number; hard: boolean }[] = [];
     for (const item of items) {
       const baked = own[item.kind];
       if (!isTucked(item) && !baked) continue;
@@ -126,15 +127,19 @@ export abstract class HideoutView {
         piece.z = piece.own.z;
         continue;
       }
-      // The skin is modelled open. Around the middle as well, or a bump beside it would still cover half of it
-      const r = item.r / SCULPT.scale;
-      const depths = [[0, 0], [0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6]].map(([dx, dy]) => {
-        ray.set(this.project({ x: at.x + dx * r, y: at.y + dy * r, z: START }).applyMatrix4(skin.matrixWorld), inwards);
-        const hit = ray.intersectObject(skin, false)[0];
-        return hit ? START - hit.distance / SCALE : 0;
+      resting.push({ piece, r: item.r / SCULPT.scale, hard });
+    }
+    // The skin is modelled open. Around the middle as well, or a bump beside it would still cover half of it
+    const AROUND = [[0, 0], [0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6]];
+    const hits = probe(skin, resting.flatMap(({ piece: { at }, r }) =>
+      AROUND.map(([dx, dy]) => this.project({ x: at.x + dx * r, y: at.y + dy * r, z: START }).applyMatrix4(skin.matrixWorld))), inwards);
+    resting.forEach(({ piece, r, hard }, i) => {
+      const depths = AROUND.map((_, k) => {
+        const hit = hits[i * AROUND.length + k];
+        return hit === null ? 0 : START - hit / SCALE;
       });
       piece.z = Math.max(depths[0], ...depths.map((d) => d - r * 0.35)) + r * (hard ? 0.55 : 0.3);
-    }
+    });
     this.clean = this.share;
   }
 

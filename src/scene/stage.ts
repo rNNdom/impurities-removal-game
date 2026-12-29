@@ -265,6 +265,67 @@ export class Stage {
     pmrem.dispose();
   }
 
+  // --- Compiling beforehand --------------------------------------------------
+  //
+  // A material is compiled the first time it is drawn, with the page waiting for it. On Windows that adds up to
+  // many seconds. So whatever is about to be drawn is compiled first, in the background, and kept for good.
+
+  /** How many things are being compiled. Drawing the scene meanwhile would wait for them. */
+  preparing = 0;
+  private readonly kept = new WeakSet<object>();
+  private keptCount = 0;
+
+  /** One more user than there are, and three.js never throws a program away: the next client needs the same ones. */
+  private keepPrograms(): void {
+    const programs = this.renderer.info.programs ?? [];
+    if (programs.length === this.keptCount) return;
+    for (const program of programs) {
+      if (this.kept.has(program)) continue;
+      this.kept.add(program);
+      program.usedTimes++;
+    }
+    this.keptCount = programs.length;
+  }
+
+  private async compiled(...what: [content: THREE.Object3D, scene: THREE.Scene][]): Promise<void> {
+    this.preparing++;
+    try {
+      for (const [content, scene] of what) this.renderer.compile(content, this.camera, scene);
+      this.keepPrograms();
+      // Past this it is drawn anyway, waiting for whatever is left
+      const until = performance.now() + 15_000;
+      const pending = () => (this.renderer.info.programs as unknown as { isReady: () => boolean }[]).some((p) => !p.isReady());
+      while (!this.lost && performance.now() < until && pending()) await new Promise((resolve) => setTimeout(resolve, 20));
+    } finally {
+      this.preparing--;
+    }
+  }
+
+  /** Puts this game in front and gets everything ready to draw it. */
+  prepare(game: Game): Promise<void> {
+    this.load(game);
+    return this.compiled([this.scene, this.scene]);
+  }
+
+  /** The tools, on their own and in use, and whoever is sitting. */
+  async prepareTools(ids: Iterable<ToolId>): Promise<void> {
+    const tools = new THREE.Group();
+    for (const id of ids) tools.add(createIcon(id).root);
+    await this.compiled([this.scene, this.scene], [tools, this.scene], [tools, this.studio()]);
+    // Their materials are shared with the tools in use
+    tools.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
+  }
+
+  /** Everything the place can be decorated with. */
+  async prepareDecor(ids: DecorId[]): Promise<void> {
+    const samples = new THREE.Group();
+    for (const id of ids) samples.add(createSample(id));
+    const chair = createChair();
+    await this.compiled([samples, this.scene], [chair, this.scene], [samples, this.studio()]);
+    disposeTree(samples);
+    disposeTree(chair);
+  }
+
   /** The system took the graphics card away, usually for being too busy. Whatever is drawn meanwhile comes out empty. */
   get lost(): boolean {
     return this.renderer.getContext().isContextLost();
@@ -1939,6 +2000,7 @@ export class Stage {
 
   render(): void {
     this.renderer.render(this.scene, this.camera);
+    this.keepPrograms();
     this.bumpsReset = false;
     for (const dispose of this.retired) dispose();
     this.retired = [];
