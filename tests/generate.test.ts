@@ -4,6 +4,7 @@ import { Game } from '../src/game';
 import { generateItems } from '../src/generate';
 import { inEllipse, inPolygon } from '../src/geometry';
 import { eyeOpening, halfWidth, isEyeItem } from '../src/head';
+import { isTucked } from '../src/hideout';
 import type { GoalKind, Kind, Point } from '../src/types';
 
 /** The eye itself must stay clear: gunk belongs on lids, lashes and corners. */
@@ -29,7 +30,7 @@ const PLAN: Record<string, { kinds: GoalKind[]; total: number }> = {
   },
   zib: { kinds: ['blackhead', 'pimple', 'crust', 'dust', 'sebum', 'stone'], total: 175 },
   seta: { kinds: ['blackhead', 'pimple', 'ingrown', 'brow', 'dust', 'hydration'], total: 215 },
-  vlado: { kinds: ['blackhead', 'brow', 'nose', 'ear', 'crust', 'grime', 'hydration'], total: 300 },
+  vlado: { kinds: ['blackhead', 'pimple', 'brow', 'nose', 'ear', 'crust', 'hydration', 'sebum', 'stone', 'comb', 'monocle'], total: 214 },
   brontes: { kinds: ['blackhead', 'pimple', 'ingrown', 'beard', 'mustache', 'brow', 'crust', 'grime'], total: 435 },
   triz: {
     kinds: ['blackhead', 'pimple', 'ingrown', 'beard', 'mustache', 'brow', 'nose', 'ear', 'crust', 'grime', 'dust', 'hydration'],
@@ -52,8 +53,8 @@ describe('characters', () => {
       expect(p.y).toBeGreaterThanOrEqual(c.relief.top - 1);
       expect(p.y).toBeLessThanOrEqual(c.relief.bottom + 1);
     }
-    // Ears start right at the edge of the face
-    for (const ear of c.ears) {
+    // Ears start right at the edge of the face, unless they are sculpted
+    for (const ear of c.sculpture ? [] : c.ears) {
       const gap = Math.abs(ear.x - 500) - halfWidth(c, ear.y);
       expect(gap).toBeGreaterThan(0);
       expect(gap).toBeLessThan(ear.rx * 0.75);
@@ -74,6 +75,7 @@ describe('generator', () => {
     const misplaced = some.flatMap((seed) =>
       generateItems(c, seed)
         .filter((item) => {
+          if (isTucked(item) || item.kind === 'monocle') return false; // these have places of their own
           if (isEyeItem(item)) return !c.eyes.some((e) => inEllipse(item, e, 14)) || onEyeball(c, item);
           if (c.eyes.some((e) => inEllipse(item, e)) || inEllipse(item, c.mouth)) return true;
           if (onSkin.includes(item.kind)) return !isSkin(c, item);

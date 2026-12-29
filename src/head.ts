@@ -1,7 +1,7 @@
 import type { Bump, Character, Crease } from './character';
 import { depthAt, depthOf } from './depth';
 import { clamp, distance, lerp } from './geometry';
-import { SCULPT } from './pouch';
+import { SCULPT } from './hideout';
 import type { Item, Point } from './types';
 
 /**
@@ -141,12 +141,12 @@ export function surfaceZ(c: Character, x: number, y: number): number {
 export function eyeOpening(c: Character, index: number, x: number): { top: number; bottom: number } | null {
   const eye = c.eyes[index];
   if (c.sculpture) {
-    const { slit, eyes } = c.sculpture;
-    const r = eyes[index].r * SCULPT.scale;
+    const { r: radius, up, down } = c.sculpture.eyes[index];
+    const r = radius * SCULPT.scale;
     const s = (x - eye.x) / r;
     if (Math.abs(s) >= 1) return null;
     const open = r * Math.sqrt(1 - s * s);
-    return { top: eye.y - open * slit.up, bottom: eye.y + open * slit.down };
+    return { top: eye.y - open * up, bottom: eye.y + open * down };
   }
   const { upper, lower, openUpper, openLower } = c.eyelids;
   const t = (x - eye.x) / upper;
@@ -182,8 +182,10 @@ export const toWorld = (x: number, y: number, z: number): Vec3 => ({
 
 export const isEyeItem = (item: Item) => item.kind === 'crust' || item.kind === 'grime';
 const onEar = (item: Item) => item.kind === 'ear';
+/** Sculpted ears are where they are; the others, on a plane. */
+const earZ = (c: Character, i: Item) => (c.sculpture && depthOf(c.id) ? headZ(c, i.x, i.y) : EAR_Z);
 export const itemPosition = (c: Character, i: Item): Vec3 =>
-  toWorld(i.x, i.y, onEar(i) ? EAR_Z : isEyeItem(i) ? surfaceZ(c, i.x, i.y) : headZ(c, i.x, i.y));
+  toWorld(i.x, i.y, onEar(i) ? earZ(c, i) : isEyeItem(i) ? surfaceZ(c, i.x, i.y) : headZ(c, i.x, i.y));
 export const itemNormal = (c: Character, i: Item): Vec3 =>
   onEar(i) ? { x: 0, y: 0, z: 1 } : isEyeItem(i) ? surfaceNormal(c, i.x, i.y) : headNormal(c, i.x, i.y);
 
@@ -218,7 +220,7 @@ export function pickFace(c: Character, origin: Vec3, direction: Vec3): Point | n
   // Seen from the side, the cheek is right behind the ear
   const earT = (EAR_Z * UNIT - origin.z) / direction.z;
   const p = at(earT);
-  const ear = c.ears.some((e) => ((p.x - e.x) / (e.rx + 22)) ** 2 + ((p.y - e.y) / (e.ry + 10)) ** 2 < 1) ? { x: p.x, y: p.y } : null;
+  const ear = !(c.sculpture && depthOf(c.id)) && c.ears.some((e) => ((p.x - e.x) / (e.rx + 22)) ** 2 + ((p.y - e.y) / (e.ry + 10)) ** 2 < 1) ? { x: p.x, y: p.y } : null;
   const enter = (420 * UNIT - origin.z) / direction.z;
   const leave = -origin.z / direction.z;
   const steps = 90;

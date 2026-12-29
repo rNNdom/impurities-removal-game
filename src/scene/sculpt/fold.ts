@@ -1,4 +1,5 @@
-import { FOLD, POUCH, SCULPT } from '../../pouch';
+import { SCULPT } from '../../hideout';
+import { FOLD, POUCH } from '../../pouch';
 
 const f = (v: number) => v.toFixed(5);
 
@@ -6,6 +7,7 @@ const f = (v: number) => v.toFixed(5);
 export const FOLD_GLSL = /* glsl */ `
 uniform vec4 uFold; // open: upper, lower; held at: upper, lower
 uniform vec3 uSway;
+uniform float uFolds; // 0 for faces without a fold
 mat2 turn2(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
 float foldY(vec3 q) {
   float v = q.y - ${f(FOLD.middle)};
@@ -21,6 +23,7 @@ vec3 turnFromPouch(vec3 v) { v.xz = turn2(${f(-POUCH.turn)}) * v.xz; v.xy = turn
 /** From the world to the sculpture. */
 vec3 toSculpt(vec3 p) { return (p - vec3(0., ${f((600 - SCULPT.y) / 100)}, 0.)) / ${f(SCULPT.scale / 100)}; }
 void foldSkin(inout vec3 world, inout vec3 n) {
+  if (uFolds < .5) return;
   const vec3 centre = vec3(${f(POUCH.x)}, ${f(POUCH.y)}, ${f(POUCH.z)});
   vec3 q = turnToPouch(toSculpt(world) - centre);
   if (dot(q, q) > 1.7) return;

@@ -85,9 +85,10 @@ Pasarse de fuerza o afeitar a contrapelo irrita la piel y baja la calificación.
 | `src/clients.ts` | Clientes: textos, pago y qué personaje los representa |
 | `src/economy.ts` | Tienda, pagos, propinas y qué hace falta para atender a cada uno |
 | `src/decor.ts`, `src/scene/decor.ts` | Decoración del local: reglas y modelos |
-| `src/pouch.ts`, `src/scene/pouch-view.ts` | La bolsa de Zib: reglas y lo que se ve |
+| `src/hideout.ts`, `src/scene/hideout-view.ts` | Lo común a todo lo que se abre y esconde algo |
+| `src/pouch.ts`, `src/lid.ts` y sus vistas en `src/scene/` | La bolsa de Zib y la peluca del Conde |
 | `src/scene/sculpt/`, `src/depth.ts` | Caras esculpidas: modelado al cargar, pliegue y profundidad |
-| `src/scene/oddities.ts` | Antenas, cuernos, sombrero, colmillos y capa de los clientes raros |
+| `src/scene/oddities.ts` | Cuernos y sombrero de los clientes raros |
 | `src/profile.ts` | Monedas, herramientas, mejoras y visitas, con su guardado |
 | `src/career.ts` | Une perfil y visita: retomar, migrar, cobrar una sola vez y armar la sala |
 | `src/character.ts` | Presets de personaje: colores, relieve, zonas y cantidades |

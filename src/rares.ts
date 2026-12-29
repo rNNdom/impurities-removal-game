@@ -1,6 +1,6 @@
 import { distanceToBrow, isSkin, type Character } from './character';
 import { distance, lerp } from './geometry';
-import { SCULPT } from './pouch';
+import { SCULPT } from './hideout';
 import { between, createRng, type Rng } from './rng';
 import type { GoalKind, Item, Kind, Point, Rare, RareId, ToolId } from './types';
 

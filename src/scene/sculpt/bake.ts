@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { DepthMap } from '../../depth';
-import { SCULPT } from '../../pouch';
+import { SCULPT } from '../../hideout';
 import tools from './tools.glsl?raw';
 
 export interface Part {
@@ -94,7 +94,7 @@ function program(gl: WebGL2RenderingContext, fragment: string): WebGLProgram {
 const breathe = () => new Promise((resolve) => setTimeout(resolve));
 
 /** Turns the sculpture into meshes, on this device and when loading: there is no model file. */
-export async function bake(sculpture: string, parts: Part[]): Promise<{ geometries: THREE.BufferGeometry[]; depth: DepthMap }> {
+export async function bake(sculpture: string, parts: Part[], frontPart: number): Promise<{ geometries: THREE.BufferGeometry[]; depth: DepthMap }> {
   const canvas = document.createElement('canvas');
   const gl = canvas.getContext('webgl2', { powerPreference: 'high-performance' });
   if (!gl) throw new Error('WebGL 2 is not available');
@@ -109,7 +109,7 @@ export async function bake(sculpture: string, parts: Part[]): Promise<{ geometri
     const { positions, index } = surfaceNets(field, size, part);
     result.push(await dress(gl, surface, part, positions, index));
   }
-  const depth = measure(gl, front);
+  const depth = measure(gl, front, frontPart);
   gl.getExtension('WEBGL_lose_context')?.loseContext();
   return { geometries: result, depth };
 }
@@ -148,13 +148,13 @@ async function sample(gl: WebGL2RenderingContext, program: WebGLProgram, part: P
 }
 
 /** Depth of the front of the skin over the plane of the face. */
-function measure(gl: WebGL2RenderingContext, program: WebGLProgram): DepthMap {
+function measure(gl: WebGL2RenderingContext, program: WebGLProgram, part: number): DepthMap {
   const map = { x: 130, y: 110, step: 2, columns: 371, rows: 461 };
   const texture = target(gl, 0, map.columns, map.rows);
   gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
   gl.useProgram(program);
   gl.viewport(0, 0, map.columns, map.rows);
-  gl.uniform1i(gl.getUniformLocation(program, 'uPart'), 0);
+  gl.uniform1i(gl.getUniformLocation(program, 'uPart'), part);
   gl.uniform2f(gl.getUniformLocation(program, 'uFrom'), (map.x - SCULPT.x) / SCULPT.scale, (SCULPT.y - map.y) / SCULPT.scale);
   gl.uniform1f(gl.getUniformLocation(program, 'uStep'), map.step / SCULPT.scale);
   gl.drawArrays(gl.TRIANGLES, 0, 3);

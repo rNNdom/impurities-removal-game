@@ -69,6 +69,8 @@ const NEEDS: Record<GoalKind, { all: ToolId[] } | { any: ToolId[] }> = {
   hydration: { all: ['cream'] },
   sebum: { all: ['clamp', 'scraper'] },
   stone: { all: ['clamp', 'tweezers'] },
+  comb: { all: ['clamp', 'tweezers'] },
+  monocle: { all: ['tweezers'] },
 };
 
 /** Infinity for tools the shop does not sell. */

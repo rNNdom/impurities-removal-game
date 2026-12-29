@@ -3,7 +3,9 @@ import { comboState, cut, extend } from './combo';
 import type { ComboState, Stars, UpgradeId } from './contracts';
 import { generateItems } from './generate';
 import { clamp, distance, distanceToSegment, lerp } from './geometry';
-import { isExposed, isTucked, planeToPouch, Pouch } from './pouch';
+import { isTucked, type Hideout } from './hideout';
+import { Lid } from './lid';
+import { Pouch } from './pouch';
 import { phaseEnd, phaseOf, rareById, type RarePhase, type RareTechnique } from './rares';
 import { isUnderStrip, stripPosition } from './strip';
 import { TECHNIQUES, type Technique, type Tool } from './tools';
@@ -116,9 +118,13 @@ export function diagnose(i: Item, owned?: readonly ToolId[]): Diagnosis {
     case 'hydration':
       return { title: 'Piel seca', advice: 'Extiende crema', tool: 'cream' };
     case 'sebum':
-      return { title: 'Sebo escondido', advice: 'Abre el pliegue, sujétalo con una tenaza y ráspalo con la espátula', tool: 'scraper' };
+      return { title: 'Sebo escondido', advice: 'Ábrelo, sujétalo con una tenaza y ráspalo con la espátula', tool: 'scraper' };
     case 'stone':
-      return { title: 'Piedra de sebo', advice: 'Está dura como un tonsilolito: sujeta el pliegue y tira de ella con las pinzas', tool: 'tweezers' };
+      return { title: 'Piedra de sebo', advice: 'Está dura como un tonsilolito: tira de ella con las pinzas', tool: 'tweezers' };
+    case 'comb':
+      return { title: 'Una peineta', advice: 'Levanta la peluca y tira de ella con las pinzas', tool: 'tweezers' };
+    case 'monocle':
+      return { title: 'Monóculo incrustado', advice: 'Desencájalo con las pinzas', tool: 'tweezers' };
   }
 }
 
@@ -132,7 +138,7 @@ export class Game {
   readonly clog = { razor: 0, gauze: 0 };
   combo: ComboState = comboState();
   /** Only for those who have one. It is shut every time they sit down. */
-  readonly pouch: Pouch | null;
+  readonly hideout: Hideout | null;
   private creamLeft = 0;
   /** Taken by the strip that is coming off. */
   private onStrip = 0;
@@ -153,7 +159,7 @@ export class Game {
     /** Whether the face hides special finds. A restored visit keeps whatever it had. */
     finds = true,
   ) {
-    this.pouch = character.sculpture ? new Pouch() : null;
+    this.hideout = !character.sculpture ? null : character.sculpture.hideout === 'lid' ? new Lid() : new Pouch();
     this.items = generateItems(character, seed, snapshot ? !!snapshot.finds : finds);
     const ordinary = this.items.filter((i) => !i.rare);
     if (!snapshot || snapshot.hp.length !== ordinary.length) return;
@@ -389,9 +395,7 @@ export class Game {
 
   /** What is tucked away has to be uncovered first. */
   canReach(item: Item): boolean {
-    if (!isTucked(item)) return true;
-    const { x, y } = planeToPouch(item);
-    return !!this.pouch && isExposed(x, y, this.pouch.state);
+    return !isTucked(item) || !!this.hideout?.reaches(item);
   }
 
   private scrape(a: Point, b: Point, travel: number, radius: number): PaintResult {
@@ -634,6 +638,8 @@ export const isHair = (kind: Kind) => HAIRS.has(kind);
 export function hitDistance(item: Item, a: Point, b: Point): number {
   const root = distanceToSegment(item, a, b);
   if (item.rare && !isHair(item.kind)) return Math.max(0, root - item.r);
+  // By its rim: through the middle there is an eye
+  if (item.kind === 'monocle') return Math.max(0, Math.abs(root - item.r) - 12);
   if (isTucked(item)) return Math.max(0, root - item.r * 0.8);
   return isHair(item.kind) ? Math.min(root, distanceToSegment(anchor(item), a, b)) : root;
 }

@@ -21,6 +21,9 @@ export interface SkinUniforms {
   uFold: { value: THREE.Vector4 };
   uSway: { value: THREE.Vector3 };
   uClean: { value: number };
+  uFolds: { value: number };
+  /** Middle of the mouth, sideways. */
+  uMouth: { value: number };
 }
 
 const VERTEX_HEAD = /* glsl */ `
@@ -167,7 +170,7 @@ export interface Skin {
  */
 function sculpted(shader: { vertexShader: string; fragmentShader: string }): void {
   shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', `#include <common>\nattribute vec3 aExtra;\nvarying vec3 vExtra;\nvarying vec3 vRest;\n${FOLD_GLSL}`)
+    .replace('#include <common>', `#include <common>\nattribute vec3 aExtra;\nvarying vec3 vExtra;\nvarying vec3 vRest;\nuniform float uMouth;\n${FOLD_GLSL}`)
     .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
 vec3 folded = position;
 vExtra = aExtra;
@@ -175,7 +178,7 @@ vRest = toSculpt(position);
 foldSkin(folded, objectNormal);`)
     .replace('vec3 d = position - uDents', 'vec3 d = folded - uDents')
     .replace('#include <begin_vertex>', 'vec3 transformed = folded;')
-    .replaceAll('abs(position.x)', 'abs(position.x + .55)').replaceAll('sign(position.x)', 'sign(position.x + .55)');
+    .replaceAll('abs(position.x)', 'abs(position.x - uMouth)').replaceAll('sign(position.x)', 'sign(position.x - uMouth)');
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>\nvarying vec3 vExtra;\nvarying vec3 vRest;\nuniform float uClean;\n${grain.replace(/#define PI.*/, '')}`)
     .replace('#include <map_fragment>', `diffuseColor.rgb = vColor.rgb;
@@ -199,11 +202,30 @@ reflectedLight.directDiffuse *= mix(.45, 1., shade);
 reflectedLight.directSpecular *= smoothstep(.05, .5, shade);`);
 }
 
+/** For the parts of a sculpture that are not skin: cloth, hair, teeth and metal, each as rough as it was modelled. */
+export function createSculptMaterial(): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+  material.customProgramCacheKey = () => 'sculpted-rest';
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 aExtra;\nvarying vec3 vExtra;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvExtra = aExtra;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vExtra;')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = max(.08, vExtra.y);')
+      .replace('#include <aomap_fragment>', `float shade = max(vExtra.x, .15);
+reflectedLight.indirectDiffuse *= shade;
+reflectedLight.indirectSpecular *= shade;
+reflectedLight.directDiffuse *= mix(.5, 1., shade);`);
+  };
+  return material;
+}
+
 /** The shadow of a sculpted face has to fold too. */
 export function createFoldingShadow(uniforms: SkinUniforms): THREE.MeshDepthMaterial {
   const material = new THREE.MeshDepthMaterial();
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uFold: uniforms.uFold, uSway: uniforms.uSway });
+    Object.assign(shader.uniforms, { uFold: uniforms.uFold, uSway: uniforms.uSway, uFolds: uniforms.uFolds });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${FOLD_GLSL}`)
       .replace('#include <begin_vertex>', 'vec3 transformed = position; vec3 ignored = normal; foldSkin(transformed, ignored);');
@@ -225,6 +247,8 @@ export function createSkinMaterial(layers: SkinLayers, shared?: SkinUniforms): S
     uFold: { value: new THREE.Vector4() },
     uSway: { value: new THREE.Vector3() },
     uClean: { value: 0 },
+    uFolds: { value: 0 },
+    uMouth: { value: 0 },
   };
   const material = new THREE.MeshStandardMaterial({ roughness: 0.55, vertexColors: !!shared });
   if (shared) material.customProgramCacheKey = () => 'sculpted';
@@ -251,6 +275,7 @@ export function dressSkin({ material, uniforms }: Skin, c: Character): THREE.Tex
   if (!c.sculpture) material.map = paintSkin(c); // the others bring their colours
   uniforms.uGlow.value.setRGB(0.5, 0.13, 0.07);
   if (c.palette.blood) uniforms.uGlow.value.set(c.palette.blood).multiplyScalar(0.7);
+  uniforms.uMouth.value = (c.mouth.x - ORIGIN.x) * UNIT;
   const { cheeks } = c.relief.bumps;
   uniforms.uSmileAt.value.set(
     (c.mouth.rx - 12) * UNIT, (ORIGIN.y - c.mouth.y) * UNIT, (cheeks.x - 15) * UNIT, (ORIGIN.y - cheeks.y - 15) * UNIT);

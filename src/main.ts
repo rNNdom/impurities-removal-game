@@ -10,7 +10,7 @@ import { anchor, diagnose, Game, Grip, hitDistance, isHair, LET_GO, suction, typ
 import { clamp, distance } from './geometry';
 import { depthOf } from './depth';
 import { hasArrived } from './economy';
-import { lipEdge, planeToPouch, pouchToPlane, type Lip } from './pouch';
+import { isBelonging } from './hideout';
 import { Pressure } from './pressure';
 import { Overlay, type Gauge } from './overlay';
 import { phaseOf } from './rares';
@@ -188,7 +188,7 @@ const PROBLEMS: Record<Problem, string> = {
   fast: 'Muy rápido: la navaja resbala. Baja la velocidad.',
   dirty: 'Limpia bien esta zona antes de hidratarla.',
   empty: 'Se acabó la crema del dedo. Suelta y toma más.',
-  shut: 'El pliegue lo tapa. Ábrelo más y sujétalo con una tenaza.',
+  shut: 'Está tapado. Ábrelo más y sujétalo con una tenaza.',
 };
 
 // --- Panel -----------------------------------------------------------------
@@ -305,6 +305,18 @@ const CAMERA_HINTS: Record<CameraTool, [string, string]> = {
   pan: ['Mover vista.', 'Arrastra para recorrer la cara sin perder el zoom.'],
   orbit: ['Girar vista.', 'Arrastra para ver la cara desde otro ángulo.'],
 };
+/** What some tools are for when there is something to open. */
+const HIDEOUT_HINTS: Record<string, Partial<Record<ToolId, string>>> = {
+  pouch: {
+    fingers: 'Aprietan granos y puntos negros. También abren la bolsa: arrastra su borde para mirar dentro.',
+    tweezers: 'Agarra una piedra de sebo y tira hacia la derecha con tensión pareja hasta que salga.',
+  },
+  lid: {
+    fingers: 'Aprietan granos y puntos negros. También levantan la peluca: arrástrala hacia arriba.',
+    clamp: 'Muerde el borde de la peluca y levántala: se queda abierta. Tócala con los dedos para quitarla.',
+    tweezers: 'Agarra un pelo, una piedra o algo olvidado, y tira hacia la derecha con tensión pareja.',
+  },
+};
 /** While set, dragging moves the camera instead of using the tool. */
 let cameraTool: CameraTool | null = null;
 const heldKeys = new Set<string>();
@@ -314,7 +326,7 @@ function setCameraTool(next: CameraTool | null): void {
   $('camera-pan').setAttribute('aria-pressed', String(next === 'pan'));
   $('camera-orbit').setAttribute('aria-pressed', String(next === 'orbit'));
   const label = labelOf(tool, career.profile.upgrades);
-  const [name, hint] = next ? CAMERA_HINTS[next] : [`${label.name}.`, tool.id === 'fingers' && game.pouch ? 'Aprietan granos y puntos negros. También abren la bolsa: arrastra su borde para mirar dentro.' : tool.id === 'tweezers' && game.pouch ? 'Agarra una piedra de sebo y tira hacia la derecha con tensión pareja hasta que salga.' : label.hint];
+  const [name, hint] = next ? CAMERA_HINTS[next] : [`${label.name}.`, HIDEOUT_HINTS[game.character.sculpture?.hideout ?? '']?.[tool.id] ?? label.hint];
   $('tool-name').textContent = name;
   $('tool-hint').textContent = hint;
 }
@@ -427,8 +439,9 @@ const local = (e: PointerEvent | WheelEvent): Point => {
 };
 
 function press(screen: Point): void {
-  const fold = pointAtPouch(screen);
-  const p = fold && goesInside() ? pouchToPlane(fold.x, fold.y) : stage.pick(screen);
+  const fold = pointAtHideout(screen);
+  const p = fold && goesInside() ? game.hideout!.toPlane(fold)
+    : stage.pick(screen) ?? (fold && game.hideout!.toPlane(fold)); // an open lid can be up in the air
   pressedAt = screen;
   problemShown = '';
   stage.dismissStrip();
@@ -447,7 +460,7 @@ function press(screen: Point): void {
   }
   stage.pointer = p;
   if (fold && (tool.id === 'fingers' || tool.id === 'clamp')) return takeLip(fold);
-  if (tool.mode === 'clamp') return toast('La tenaza solo sujeta pliegues de piel.');
+  if (tool.mode === 'clamp') return toast('La tenaza solo sujeta lo que se puede abrir.');
   if (tool.mode === 'strip') placeStrip(p);
   else if (tool.mode === 'grip') startGrip(p);
   else {
@@ -464,31 +477,31 @@ function press(screen: Point): void {
   }
 }
 
-const pointAtPouch = (screen: Point) => (game.pouch ? stage.pickPouch(screen, false, goesInside()) : null);
-/** Tools for what is tucked away: they aim at what is in the pouch instead of at the skin over it. */
+const pointAtHideout = (screen: Point) => (game.hideout ? stage.pickHideout(screen, false, goesInside()) : null);
+/** Tools for what is tucked away: they aim at what is in the hideout instead of at what covers it. */
 const goesInside = () => tool.id === 'scraper' || tool.id === 'tweezers';
 
-/** Fingers open the pouch for as long as they hold it, or take a clamp off; a clamp stays where it is left. */
+/** Fingers open the hideout for as long as they hold it, or take a clamp off; a clamp stays where it is left. */
 function takeLip(p: Point): void {
-  const pouch = game.pouch!;
-  const clamped = pouch.clampAt(p);
+  const hideout = game.hideout!;
+  const clamped = hideout.clampAt(p);
   if (clamped) {
     if (tool.id === 'clamp') return toast('Ese borde ya está sujeto. Quita la tenaza con los dedos.');
-    pouch.clamps[clamped] = null;
+    hideout.unclamp(clamped);
     sound.bite();
     return;
   }
-  if (!pouch.press(p)) return;
+  if (!hideout.press(p)) return;
   mode = 'lip';
   hideToast();
 }
 
 function letLipGo(): void {
-  const pouch = game.pouch!;
-  const lip = pouch.grab?.lip;
-  if (!pouch.release(tool.id === 'clamp')) return toast('Hay muy poco borde y la tenaza se escurre. Tira un poco más.');
-  if (tool.id !== 'clamp' || !lip) return;
-  stage.bite(lip);
+  const hideout = game.hideout!;
+  const part = hideout.held;
+  if (!hideout.release(tool.id === 'clamp')) return toast('Está muy poco abierto y la tenaza se escurre. Tira un poco más.');
+  if (tool.id !== 'clamp' || !part) return;
+  stage.bite(part);
   sound.bite();
   navigator.vibrate?.(16);
 }
@@ -514,7 +527,9 @@ function startGrip(p: Point): void {
   mode = 'grip';
   hideToast(); // the gauge does the talking now, and on short screens they overlap
   // Only from afar. Once zoomed in, the camera belongs to the player.
-  if (!stage.closeUp) stage.focus(item);
+  if (stage.closeUp) return;
+  if (item.r > 30) stage.focusArea(item, item.r * 5); // large things need room around them
+  else stage.focus(item);
 }
 
 /** Tools that cover wide areas on purpose: pointing out every pimple on their way would only annoy. */
@@ -568,7 +583,7 @@ function paint(p: Point, dt: number): void {
     stage.soil(game.cream);
   }
   if (tool.id === 'scraper') {
-    if (touched.length) game.pouch?.nudge(((p.x - last.x) / 250) * 1.6, (-(p.y - last.y) / 250) * 1.6);
+    if (touched.length) game.hideout?.nudge(((p.x - last.x) / 250) * 1.6, (-(p.y - last.y) / 250) * 1.6);
     scraped = Math.min(1, scraped + (touched.length ? travel / 700 : 0));
     stage.soil(scraped);
   }
@@ -637,8 +652,8 @@ canvas.addEventListener('pointermove', (e) => {
     if (strip.peel > before) sound.glide('strip', 450);
   }
   if (mode === 'lip') {
-    const at = stage.pickPouch(p, true);
-    if (at) game.pouch!.drag(at);
+    const at = stage.pickHideout(p, true);
+    if (at) game.hideout!.drag(at);
     if (previous) sound.glide(tool.id, distance(previous, p) * 40);
   }
   if (mode === 'paint') {
@@ -649,8 +664,8 @@ canvas.addEventListener('pointermove', (e) => {
     const dt = Math.max(0.001, (now - lastStamp) / 1000 / steps.length);
     lastStamp = now;
     for (const step of steps) {
-      const inside = goesInside() ? pointAtPouch(local(step)) : null;
-      const at = inside ? pouchToPlane(inside.x, inside.y) : stage.pick(local(step));
+      const inside = goesInside() ? pointAtHideout(local(step)) : null;
+      const at = inside ? game.hideout!.toPlane(inside) : stage.pick(local(step));
       if (!at) continue;
       stage.pointer = at;
       // The trimmer acts over time instead, in update().
@@ -822,15 +837,15 @@ function update(dt: number): void {
   clock += dt;
   updateKeyboardCamera(dt);
   const movingCamera = !!cameraTool || heldKeys.has(' ') || mode === 'pan' || mode === 'orbit' || mode === 'pinch';
-  const inside = cursor && !movingCamera && goesInside() ? pointAtPouch(cursor) : null;
-  const p = inside ? pouchToPlane(inside.x, inside.y) : cursor && !movingCamera ? stage.pick(cursor) : null;
+  const inside = cursor && !movingCamera && goesInside() ? pointAtHideout(cursor) : null;
+  const p = inside ? game.hideout!.toPlane(inside) : cursor && !movingCamera ? stage.pick(cursor) : null;
   if (!grip) stage.pointer = tool.id === 'strip' && (strip || stage.showingStrip) ? null : p;
   if (mode === 'paint' && p && tool.id === 'trimmer') {
     last = p;
     paint(p, dt);
   }
   updateStrip(dt);
-  game.pouch?.update(dt);
+  game.hideout?.update(dt);
   const gauge = updateGrip(dt);
   stage.update(dt);
 
@@ -924,7 +939,8 @@ function attach(): void {
       sound.found(item.rare);
       findCard.show(announce(career, item));
     } else if (!game.finished && game.items.every((i) => i.kind !== item.kind || i.hp <= 0)) sound.goal();
-    if (item.kind !== 'browcore' && item.kind !== 'hydration') jarWidget.update(jarSoFar(career), item.kind);
+    if (isBelonging(item)) toast(item.kind === 'comb' ? '¡Una peineta de plata! La daba por perdida desde 1702.' : '¡Fuera monóculo! Debajo había más cara.');
+    if (item.kind !== 'browcore' && item.kind !== 'hydration' && !isBelonging(item)) jarWidget.update(jarSoFar(career), item.kind);
     panelDirty = true;
     if (!celebrated && game.finished) {
       celebrated = true;
@@ -932,16 +948,16 @@ function attach(): void {
       queueMicrotask(finish);
     }
   };
-  if (game.pouch) {
-    game.pouch.onUnseal = () => {
+  if (game.hideout) {
+    game.hideout.onUnseal = () => {
       stage.unseal();
       sound.unsealed();
       navigator.vibrate?.(20);
     };
-    game.pouch.onOverstretch = () => {
+    game.hideout.onOverstretch = () => {
       mode = 'idle';
-      game.hurt(pouchToPlane(0, 0));
-      toast('¡Ay! No tires tanto del pliegue.');
+      game.hurt(game.hideout!.sore);
+      toast('¡Ay! No tires tanto.');
     };
   }
   game.onPhase = (item, phase) => {
@@ -1220,4 +1236,4 @@ else {
 }
 requestAnimationFrame(frame);
 
-if (import.meta.env.DEV) Object.assign(window, { popina: { game: () => game, career, stage, anchor, selectTool, diagnose, grip: () => grip, depthOf, lumpSpot: (id: number) => { const r = canvas.getBoundingClientRect(); const p = stage.project(game.items[id]); return { x: p.x + r.left, y: p.y + r.top }; }, toPouch: planeToPouch, clampSpot: (l: Lip) => game.pouch && { x: l === 'upper' ? game.pouch.state.upperAt : game.pouch.state.lowerAt, y: lipEdge(0, l, game.pouch.state) + (l === 'upper' ? 0.08 : -0.08) } } });
+if (import.meta.env.DEV) Object.assign(window, { popina: { game: () => game, career, stage, anchor, selectTool, diagnose, grip: () => grip, depthOf, lumpSpot: (id: number) => { const r = canvas.getBoundingClientRect(); const p = stage.project(game.items[id]); return { x: p.x + r.left, y: p.y + r.top }; }, isHair } });

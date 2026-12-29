@@ -4,7 +4,9 @@ import type { Character } from '../character';
 import type { DecorId, Placed } from '../contracts';
 import { isDeep, isHair, type Game } from '../game';
 import { clamp, lerp } from '../geometry';
-import { overPouch, planeToPouch, SCULPT, toPouch, type Lip } from '../pouch';
+import { isBelonging } from '../hideout';
+import { Lid } from '../lid';
+import { Pouch } from '../pouch';
 import { closeUpYaw, halfWidth, headNormal, headZ, isEyeItem, itemNormal, itemPosition, ORIGIN, pickFace, surfaceNormal, surfaceZ, toWorld, UNIT } from '../head';
 import { reducedMotion } from '../motion';
 import { phaseOf } from '../rares';
@@ -18,9 +20,11 @@ import { createChair, createDecor, createSample } from './decor';
 import { SkinLayers } from './layers';
 import { createOddities } from './oddities';
 import { createFind, createTrophy, pullLength, type FindLook, type FindModel, type Trophy } from './finds';
+import type { HideoutView } from './hideout-view';
+import { LidView } from './lid-view';
 import { PouchView } from './pouch-view';
 import { sculptureOf, type Sculpture } from './sculpt';
-import { createFoldingShadow, createSkinMaterial, dressSkin, TOOL_DENTS, type SkinUniforms } from './skin';
+import { createFoldingShadow, createSculptMaterial, createSkinMaterial, dressSkin, TOOL_DENTS, type SkinUniforms } from './skin';
 import { extrusionShape, hairShape, noise, Strand } from './strand';
 import { createFinger, createIcon, createTool, type ToolModel } from './tool-models';
 
@@ -149,7 +153,9 @@ export class Stage {
   /** The same skin for faces that are sculptures. */
   private readonly foldingSkin = createSkinMaterial(this.layers, this.uniforms);
   private readonly foldingShadow = createFoldingShadow(this.uniforms);
-  private pouch: PouchView | null = null;
+  private hideout: HideoutView | null = null;
+  /** The part of a wig that opens. */
+  private wig: THREE.Mesh | null = null;
   /** Who is sitting in front: everything below, up to `game`, belongs to this character. */
   private character: Character | null = null;
   private body: THREE.Object3D[] = [];
@@ -284,15 +290,35 @@ export class Stage {
     this.body = [...head, bust];
   }
 
-  private placeSculpture(c: Character, { skin, rest }: Sculpture): void {
+  private createHideout({ hideout, items, character }: Game): HideoutView | null {
+    const sculpture = sculptureOf(character);
+    if (!sculpture) return null;
+    if (hideout instanceof Pouch) return new PouchView(hideout, items, this.faceMesh);
+    if (!(hideout instanceof Lid) || !this.wig) return null;
+    const metal = createSculptMaterial();
+    const own = Object.fromEntries((['comb', 'monocle'] as const).map((kind) => {
+      const { geometry, at } = sculpture.pieces[kind]!;
+      const mesh = new THREE.Mesh(geometry, metal);
+      mesh.position.copy(at);
+      return [kind, mesh];
+    }));
+    const view = new LidView(hideout, items, this.faceMesh, this.wig, own);
+    view.onSnap = (at) => {
+      for (let k = 0; k < 4; k++) this.drop(at, view.outwards(), random(0.02, 0.05), '#e2b740');
+    };
+    return view;
+  }
+
+  private placeSculpture(c: Character, { skin, rest, pieces }: Sculpture): void {
     skin.setAttribute('aBump', new THREE.BufferAttribute(new Float32Array(skin.getAttribute('position').count * 4), 4));
     this.bumps = skin.getAttribute('aBump') as THREE.BufferAttribute;
     this.indexVertices(skin);
     this.faceMesh = new THREE.Mesh(skin, this.foldingSkin.material);
     this.faceMesh.customDepthMaterial = this.foldingShadow;
     this.eyes = c.eyes.map((_, i) => createSculptedEye(c, i));
-    const matte = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
-    const others = rest.map((geometry) => new THREE.Mesh(geometry, matte));
+    const matte = createSculptMaterial();
+    this.wig = pieces.lid ? new THREE.Mesh(pieces.lid.geometry, matte) : null;
+    const others = [...rest.map((geometry) => new THREE.Mesh(geometry, matte)), ...(this.wig ? [this.wig] : [])];
     for (const mesh of [this.faceMesh, ...others]) mesh.castShadow = mesh.receiveShadow = true;
     this.body = [this.faceMesh, ...others, ...this.eyes.map((e) => e.root)];
     this.head.add(...this.body);
@@ -322,9 +348,9 @@ export class Stage {
     // From here on, everything is built for the new one
     this.game = game;
     if (game.character !== this.character) this.buildBody(game.character);
-    this.pouch?.dispose();
-    this.pouch = game.pouch && sculptureOf(game.character) ? new PouchView(game.pouch, game.items, this.faceMesh) : null;
-    if (this.pouch) this.head.add(this.pouch.root);
+    this.hideout?.dispose();
+    this.hideout = this.createHideout(game);
+    if (this.hideout) this.head.add(this.hideout.root);
     this.followFold();
     this.bumps.array.fill(0);
     this.bumps.clearUpdateRanges();
@@ -934,23 +960,24 @@ export class Stage {
       for (let k = 0; k < 3; k++) this.drop(at, normal, item.r * UNIT * random(0.1, 0.25), color);
       if (!this.game.items.some((i) => isEyeItem(i) && i.hp > 0 && Math.abs(i.x - item.x) < 140)) this.sparkle(at, normal, 6);
     }
-    if (item.kind === 'stone' && this.pouch) {
-      const mesh = this.pouch.take(item);
+    if ((item.kind === 'stone' || isBelonging(item)) && this.hideout) {
+      const mesh = this.hideout.take(item);
+      const crumbs = isBelonging(item) ? ['#e2b740', '#c99a2e'] : ['#eadfb9', '#cdbb86'];
+      const size = Math.min(item.r, 14) * UNIT;
       if (mesh) {
         this.head.add(mesh);
-        for (let k = 0; k < 6; k++) this.drop(mesh.position, this.pouch.outwards, item.r * UNIT * random(0.08, 0.2), k % 2 ? '#eadfb9' : '#cdbb86', true);
+        for (let k = 0; k < 6; k++) this.drop(mesh.position, this.hideout.outwards(), size * random(0.08, 0.2), crumbs[k % 2], item.kind === 'stone');
         this.debris.push({
-          object: mesh, velocity: this.pouch.outwards.clone().multiplyScalar(2.4).add(new THREE.Vector3(random(-0.4, 0.8), 2.2, 0)),
+          object: mesh, velocity: this.hideout!.outwards().multiplyScalar(2.4).add(new THREE.Vector3(random(-0.4, 0.8), 2.2, 0)),
           spin: new THREE.Vector3(random(-6, 6), random(-6, 6), 3), gravity: 7, age: 0, life: 1.3,
           dispose: () => { mesh.removeFromParent(); mesh.geometry.dispose(); },
         });
       }
-      this.pouch.pouch.nudge(0.5, 0.7);
+      this.hideout.hideout.nudge(0.5, 0.7);
       this.kick = 1;
     }
-    if (item.kind === 'sebum' && this.pouch) {
-      const { x, y } = planeToPouch(item);
-      const from = this.pouch.touch(x, y);
+    if (item.kind === 'sebum' && this.hideout) {
+      const from = this.hideout.spot(item)!;
       for (let k = 0; k < 10; k++) this.drop(from, new THREE.Vector3(random(-0.4, 0.4), 0.2, 1), item.r * UNIT * random(0.1, 0.28), k % 3 ? '#e2b740' : '#f3d67a');
       this.kick = 0.7;
     }
@@ -1141,7 +1168,7 @@ export class Stage {
     this.releaseHair();
     this.springs.forEach((s) => (s.target = 0));
     this.gripTip = null;
-    this.pouch?.pull(null);
+    this.hideout?.pull(null);
     const held = before && this.finds.get(before.item.id);
     if (held) held.loose = 0;
     if (before) for (const item of [before.item, ...before.companions]) this.refresh(item);
@@ -1195,12 +1222,11 @@ export class Stage {
       this.updateGrip(model, size, dt);
       return;
     }
-    if (this.toolId === 'clamp' && this.pouch?.pouch.free === 0) model.root.visible = false; // both are in use
-    const lip = this.pouch?.pouch.grab?.lip;
-    if (this.pouch && lip) {
+    if (this.toolId === 'clamp' && this.hideout?.hideout.free === 0) model.root.visible = false; // all in use
+    if (this.hideout?.hideout.held) {
       model.root.visible = false;
       if (this.toolId !== 'fingers') return; // the clamp draws itself on the lip
-      for (const [i, { tip, along }] of this.pouch.grip(lip).entries()) {
+      for (const [i, { tip, along }] of this.hideout.grip().entries()) {
         const finger = this.fingers[i];
         finger.visible = true;
         finger.scale.setScalar(0.62);
@@ -1226,9 +1252,10 @@ export class Stage {
     const gap = id === 'foam' ? 0.4 : this.pressed ? 0 : 0.14;
     const covered = id === 'razor' ? 0.05 * size : 0;
     const target = v3(toWorld(p.x, p.y, surfaceZ(c, p.x, p.y))).addScaledVector(normal, gap * size + covered);
-    if (this.pouch && (id === 'scraper' || id === 'tweezers')) {
-      const inside = planeToPouch(p);
-      if (overPouch(inside)) target.copy(this.pouch.touch(inside.x, inside.y));
+    if (this.hideout && (id === 'scraper' || id === 'tweezers')) {
+      const { hideout } = this.hideout;
+      const inside = hideout.fromPlane(p);
+      if (hideout.isOpen && hideout.over(inside)) target.copy(this.hideout.touch(inside));
     }
     const q = new THREE.Quaternion();
     this.orient(q, direction, right);
@@ -1271,9 +1298,9 @@ export class Stage {
     const g = this.gripPose!;
     const c = this.game.character;
     const lesion = this.lesions.get(g.item.id);
-    const tucked = this.pouch?.spot(g.item);
+    const tucked = this.hideout?.spot(g.item);
     const base = lesion?.base ?? tucked ?? v3(itemPosition(c, g.item));
-    const normal = tucked ? this.pouch!.outwards.clone() : lesion?.normal ?? v3(itemNormal(c, g.item));
+    const normal = tucked ? this.hideout!.outwards() : lesion?.normal ?? v3(itemNormal(c, g.item));
     const { right, up } = this.frameAt(normal);
     const f = Math.min(1.15, g.force);
     const r = g.item.r * UNIT;
@@ -1324,9 +1351,13 @@ export class Stage {
     } else if (tucked) {
       // A stone rocks in its bed, and comes out bit by bit
       const pull = this.pullDirection({ normal }, g);
-      const by = pull.clone().multiplyScalar(r * (0.18 * f + 1.7 * (1 - g.item.hp) ** 1.4)).add(shake.multiplyScalar(1.6));
-      this.pouch!.pull(g.item, by);
-      position.add(by).addScaledVector(normal, r * 0.55);
+      const small = Math.min(r, 0.13);
+      const by = pull.clone().multiplyScalar(small * (0.18 * f + 1.7 * (1 - g.item.hp) ** 1.4)).add(shake.multiplyScalar(1.6));
+      this.hideout!.pull(g.item, by);
+      position.add(by).addScaledVector(normal, small * 0.55);
+      // What has a handle is taken by it: the crest of the comb, the rim of the monocle
+      if (g.item.kind === 'comb') position.addScaledVector(up, 0.32);
+      if (g.item.kind === 'monocle') position.addScaledVector(up, -r);
       direction = normal.clone().addScaledVector(right, 0.7).addScaledVector(up, -0.7);
       model.press?.(1);
     } else {
@@ -1667,7 +1698,7 @@ export class Stage {
 
   /** Screen position of an item. */
   project(item: Item): Point {
-    return this.toScreen(this.pouch?.spot(item) ?? v3(itemPosition(this.game.character, item)));
+    return this.toScreen(this.hideout?.spot(item) ?? v3(itemPosition(this.game.character, item)));
   }
 
   private toScreen(point: THREE.Vector3): Point {
@@ -1749,8 +1780,8 @@ export class Stage {
       if (t >= 1) this.dropPuff(p);
     }
     this.puffs = this.puffs.filter((p) => p.age < p.life);
-    if (this.pouch) {
-      this.pouch.update(dt, this.camera.position, this.toolId === 'clamp');
+    if (this.hideout) {
+      this.hideout.update(dt, this.camera.position, this.toolId === 'clamp');
       this.followFold();
     }
     this.updateFace();
@@ -1778,46 +1809,37 @@ export class Stage {
     }
   }
 
-  /** The skin around the pouch takes along what is on it. */
+  /** What the skin has to know of the hideout. */
   private followFold(): void {
-    const { pouch, uniforms } = this;
-    if (!pouch) return;
-    const { state } = pouch.pouch;
-    uniforms.uFold.value.set(state.upper, state.lower, state.upperAt, state.lowerAt);
-    uniforms.uSway.value.set(state.sway.x, state.sway.y, state.sway.z);
-    uniforms.uClean.value = pouch.clean;
+    this.uniforms.uFolds.value = 0;
+    this.hideout?.dress(this.uniforms);
+    this.uniforms.uClean.value = this.hideout?.clean ?? 0;
   }
 
-  /** Where the pointer is over the pouch, in its space, or null away from it unless `anywhere` will do. With `lumps`, the ones under it count wherever they are. */
-  pickPouch(screen: Point, anywhere = false, lumps = false): Point | null {
-    if (!this.pouch) return null;
+  /**
+   * Where the pointer is over the hideout, in its space, or null away from it unless `anywhere` will do.
+   * With `pieces`, the ones under it count wherever they are.
+   */
+  pickHideout(screen: Point, anywhere = false, pieces = false): Point | null {
+    if (!this.hideout) return null;
     const ray = new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2((screen.x / this.width) * 2 - 1, 1 - (screen.y / this.height) * 2), this.camera);
-    const lump = lumps && this.pouch.pick(ray.ray);
-    const { origin, direction } = ray.ray;
-    // On a plane level with the lips
-    const at = (t: number) => {
-      const p = origin.clone().addScaledVector(direction, t);
-      return toPouch({ x: p.x / (SCULPT.scale / 100), y: (p.y - (600 - SCULPT.y) / 100) / (SCULPT.scale / 100), z: p.z / (SCULPT.scale / 100) });
-    };
-    const [a, b] = [at(0), at(1)];
-    if (b.z >= a.z) return null;
-    const q = at((a.z - (lump ? lump.z : 0.2)) / (a.z - b.z));
-    if (lump) return { x: q.x - lump.dx, y: q.y - lump.dy };
-    return anywhere || overPouch(q) ? { x: q.x, y: q.y } : null;
+    const q = this.hideout.locate(ray.ray, pieces);
+    return q && (anywhere || this.hideout.hideout.over(q)) ? q : null;
   }
 
-  /** A clamp has just closed on a lip. */
-  bite(lip: Lip): void {
-    this.pouch?.bit(lip);
+  /** A clamp has just closed on an edge. */
+  bite(part: string): void {
+    this.hideout?.bite(part);
     this.kick = 0.6;
   }
 
-  /** Sticky drops from the edge of the pouch. */
+  /** Sticky drops from the edge that has come unstuck. */
   unseal(): void {
-    if (!this.pouch) return;
+    if (!this.hideout) return;
     this.kick = 1;
-    const at = this.pouch.touch(0, 0);
+    const { hideout } = this.hideout;
+    const at = this.hideout.touch(hideout.fromPlane(hideout.sore));
     for (let k = 0; k < 9; k++) this.drop(at, new THREE.Vector3(0.3, 0, 1), random(0.03, 0.07), '#e2b740');
   }
 

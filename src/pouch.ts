@@ -1,19 +1,11 @@
 import { clamp } from './geometry';
+import { pullSpring as pull, SCULPT, type Hideout, type Spring, type Vector } from './hideout';
 import type { Item, Point } from './types';
 
 /**
- * A fold of skin that opens. It has a space of its own, in the units of the sculpture: x along the slit, y across it
- * and z outwards. One open sculpture is folded shut by moving everything around the slit towards its middle line.
+ * A fold of skin that opens. In its space x goes along the slit, y across it and z outwards. One open sculpture is
+ * folded shut by moving everything around the slit towards its middle line.
  */
-export interface Vector {
-  x: number;
-  y: number;
-  z: number;
-}
-
-/** Sculptures are this much smaller than plane units, and centred on this point of the plane. */
-export const SCULPT = { scale: 250, x: 500, y: 570 };
-
 export const POUCH = { x: 0.59, y: -0.46, z: 0.74, roll: 0.42, turn: -0.3 };
 export const FOLD = {
   middle: 0.02, halfX: 0.42, halfY: 0.225, reach: 0.25, shut: 0.97,
@@ -92,9 +84,6 @@ export function planeToPouch(p: Point): Point {
   return { x: (dx * b.y - dy * b.x) / det, y: (a.x * dy - a.y * dx) / det };
 }
 
-/** Kinds that are found inside a pouch. */
-export const isTucked = ({ kind }: Pick<Item, 'kind'>) => kind === 'sebum' || kind === 'stone';
-
 /** The part of the face that moves with the pouch, in its space. */
 export const overPouch = (q: Point) => (q.x / 0.6) ** 2 + ((q.y + 0.03) / 0.55) ** 2 < 1;
 
@@ -104,17 +93,8 @@ const HOLD = 0.3;
 const STRETCH = 1.42;
 const PATIENCE = 0.8;
 
-interface Spring {
-  value: number;
-  speed: number;
-}
-const pull = (s: Spring, target: number, stiffness: number, damping: number, dt: number) => {
-  s.speed += ((target - s.value) * stiffness - s.speed * damping) * dt;
-  s.value += s.speed * dt;
-};
-
 /** Rules of the pouch: what the hand does to its lips. Knows nothing about the screen. */
-export class Pouch {
+export class Pouch implements Hideout<Lip> {
   /** How open each clamp keeps its lip, or null while it is in the tray. */
   readonly clamps: Record<Lip, number | null> = { upper: null, lower: null };
   readonly state = shutFold();
@@ -126,6 +106,22 @@ export class Pouch {
 
   onUnseal: () => void = () => {};
   onOverstretch: () => void = () => {};
+
+  readonly sore = pouchToPlane(0, 0);
+  readonly fromPlane = planeToPouch;
+  readonly toPlane = ({ x, y }: Point) => pouchToPlane(x, y);
+  readonly over = overPouch;
+
+  get held(): Lip | null {
+    return this.grab?.lip ?? null;
+  }
+  unclamp(lip: Lip): void {
+    this.clamps[lip] = null;
+  }
+  reaches(item: Item): boolean {
+    const { x, y } = planeToPouch(item);
+    return isExposed(x, y, this.state);
+  }
 
   get free(): number {
     return LIPS.filter((l) => this.clamps[l] === null).length;

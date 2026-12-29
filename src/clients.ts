@@ -112,8 +112,8 @@ export const CLIENTS: Client[] = [
     title: 'Vampiro jubilado',
     lure: 'chandelier',
     rumour: 'Un noble muy pálido pregunta si aquí se trabaja a la luz de las velas.',
-    story: 'Lleva cuatrocientos años sin verse en un espejo. Sospecha que algo va mal por cómo lo miran los murciélagos.',
-    request: 'Las orejas, la nariz y esta sequedad de cripta. Y nada de ajo en la crema.',
+    story: 'Cuatrocientos años empolvándose a ciegas, porque no sale en los espejos. La peluca ya no se la quita: se la despega.',
+    request: 'Levánteme la peluca con respeto. Ahí debajo perdí una peineta en 1702.',
     pay: 360,
     thanks: {
       1: 'La estaca dolió menos. Y era una estaca grande.',

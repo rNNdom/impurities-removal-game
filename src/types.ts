@@ -26,6 +26,9 @@ export type Kind =
   | 'sebum'
   /** Sebum so old that it has set hard, like a tonsil stone: it cannot be scraped, only pulled out. */
   | 'stone'
+  /** Things the client had lost on themselves. */
+  | 'comb'
+  | 'monocle'
   /** The eyebrows themselves: can be shaved off, but never count towards the goal. */
   | 'browcore';
 

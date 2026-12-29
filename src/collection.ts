@@ -1,10 +1,11 @@
+import { isBelonging } from './hideout';
 import type { AlbumEntry, Collection, CollectionView, JarView } from './contracts';
 import { formatSize, RARES } from './rares';
 import { GOALS } from './tools';
 import type { GoalKind, Item } from './types';
 
 /** Dry skin is cured, not taken out. */
-export const JAR_KINDS: GoalKind[] = GOALS.map((g) => g.kind).filter((kind) => kind !== 'hydration');
+export const JAR_KINDS: GoalKind[] = GOALS.map((g) => g.kind).filter((kind) => kind !== 'hydration' && !isBelonging({ kind }));
 
 const FIRST_JAR = 300;
 const JAR_GROWTH = 1.5;
@@ -38,7 +39,7 @@ export function collectItems(before: Collection, items: readonly Item[], bestCom
   const jar = { ...before.jar };
   const album = { ...before.album };
   for (const { kind, hp, rare } of items) {
-    if (hp > 0 || kind === 'browcore' || kind === 'hydration') continue;
+    if (hp > 0 || kind === 'browcore' || kind === 'hydration' || isBelonging({ kind })) continue;
     jar[kind] = (jar[kind] ?? 0) + 1;
     if (!rare) continue;
     const entry = album[rare.id] ?? { count: 0, golden: 0, record: 0 };

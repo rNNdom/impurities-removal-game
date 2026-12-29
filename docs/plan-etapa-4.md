@@ -18,7 +18,7 @@ Cada uno llega al **comprar** la pieza que lo atrae (`lure`), aunque luego se qu
 | --- | --- | --- | --- | --- | --- |
 | Zib | Alienígena | Letrero de neón | 250 | 260 | ~175 |
 | Señor Seta | Señor muy raro | Helechos | 300 | 280 | ~215 |
-| Conde Vlado | Vampiro | Candelabro | 450 | 360 | ~300 |
+| Conde Vlado | Vampiro | Candelabro | 450 | 360 | ~210 |
 | Brontes | Cíclope | Espejo gigante | 600 | 420 | ~435 |
 | Triz | Mutante | Lámpara de lava | 900 | 800 | ~765 |
 
@@ -32,4 +32,10 @@ No cuentan para que venga Don Popi. Sus caras quedan fijadas por semilla en `tes
 - Reglas en `src/pouch.ts`; la misma deformación corre en la tarjeta gráfica (`src/scene/sculpt/fold.ts`): si cambia una, cambia la otra.
 - La bolsa siempre empieza cerrada al sentarse; lo ya limpio sí se guarda.
 
-Los rasgos propios de los demás (antenas, cuernos, sombrero, colmillos, capa) están en `src/scene/oddities.ts`.
+## Conde Vlado: la peluca
+
+- También es una escultura (`src/scene/sculpt/vlado.glsl`). El lado derecho de la peluca es una tapa con bisagra: se levanta con los dedos (cae al soltar) o se deja abierta con la tenaza.
+- Al abrirla se estiran y se rompen hilos de grasa. Debajo hay sebo, piedras y una peineta de plata. El monóculo se desencaja con las pinzas. Peineta y monóculo son suyos: no van al frasco.
+- Reglas en `src/lid.ts`. La bolsa y la peluca comparten contrato (`src/hideout.ts`) y vista (`src/scene/hideout-view.ts`): el siguiente escondite solo tiene que decir dónde está su espacio y cómo se mueve.
+
+Los rasgos propios de los demás (cuernos y sombrero) están en `src/scene/oddities.ts`.

@@ -3,7 +3,8 @@ import { characterById } from '../src/character';
 import { depthAt, setDepth, type DepthMap } from '../src/depth';
 import { Game } from '../src/game';
 import { headZ, pickFace } from '../src/head';
-import { bend, fold, fromPouch, isExposed, isTucked, lipEdge, overPouch, planeToPouch, Pouch, pouchToPlane, shutFold, toPouch, type FoldState } from '../src/pouch';
+import { bend, fold, fromPouch, isExposed, lipEdge, overPouch, planeToPouch, Pouch, pouchToPlane, shutFold, toPouch, type FoldState } from '../src/pouch';
+import { isTucked } from '../src/hideout';
 import { surfaceNets } from '../src/scene/sculpt/bake';
 import { toolById } from '../src/tools';
 import { pullLikeAPerson } from './helpers';
@@ -123,12 +124,12 @@ describe('emptying it', () => {
       const [lump] = game.items.filter((i) => i.kind === 'sebum');
       expect(game.paint(scraper, lump, { x: lump.x + 5, y: lump.y }, 0.05).problem).toBe('shut');
       for (const dy of [-0.26, 0.26]) {
-        drag(game.pouch!, dy);
-        run(game.pouch!, 0.5);
-        game.pouch!.release(true);
+        drag((game.hideout as Pouch), dy);
+        run((game.hideout as Pouch), 0.5);
+        (game.hideout as Pouch).release(true);
       }
-      run(game.pouch!, 3);
-      for (const i of game.items) if (isTucked(i)) expect(isExposed(planeToPouch(i).x, planeToPouch(i).y, game.pouch!.state), `${seed}`).toBe(true);
+      run((game.hideout as Pouch), 3);
+      for (const i of game.items) if (isTucked(i)) expect(isExposed(planeToPouch(i).x, planeToPouch(i).y, (game.hideout as Pouch).state), `${seed}`).toBe(true);
       expect(rub(game)).toBe(0);
       const stones = game.items.filter((i) => i.kind === 'stone');
       expect(stones.every((i) => i.hp === 1), 'the scraper does nothing to stones').toBe(true);

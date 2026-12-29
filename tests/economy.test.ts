@@ -17,17 +17,19 @@ const item = (id: string) => SHOP.find((i) => i.id === id)!;
 const rich = (): Profile => ({ ...newProfile(), coins: 5000 });
 
 /** What each client brings, as in docs/plan-etapa-1.md. */
+/** Only on faces with something to open. */
+const HIDDEN: GoalKind[] = ['sebum', 'stone', 'comb', 'monocle'];
 const KINDS: Record<ClientId, GoalKind[]> = {
   nico: ['blackhead', 'pimple', 'dust'],
   marta: ['dust', 'crust', 'grime', 'blackhead', 'brow'],
   anselmo: ['ear', 'nose', 'brow', 'hydration', 'blackhead'],
   tomas: ['beard', 'mustache', 'brow', 'ingrown', 'pimple'],
-  'don-popi': GOALS.map((g) => g.kind).filter((k) => k !== 'sebum' && k !== 'stone'),
+  'don-popi': GOALS.map((g) => g.kind).filter((k) => !HIDDEN.includes(k)),
   zib: ['dust', 'crust', 'pimple', 'blackhead', 'sebum', 'stone'],
   seta: ['dust', 'brow', 'ingrown', 'pimple', 'blackhead', 'hydration'],
-  vlado: ['crust', 'grime', 'brow', 'nose', 'ear', 'blackhead', 'hydration'],
+  vlado: ['crust', 'brow', 'nose', 'ear', 'pimple', 'blackhead', 'hydration', 'sebum', 'stone', 'comb', 'monocle'],
   brontes: ['crust', 'grime', 'beard', 'mustache', 'brow', 'ingrown', 'pimple', 'blackhead'],
-  triz: GOALS.map((g) => g.kind).filter((k) => k !== 'sebum' && k !== 'stone'),
+  triz: GOALS.map((g) => g.kind).filter((k) => !HIDDEN.includes(k)),
 };
 
 describe('payment', () => {

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Character, Lock } from '../character';
 import { BACK_DEPTH, halfWidth, headZ, ORIGIN, profile, ROUNDNESS, toWorld, UNIT } from '../head';
-import { SCULPT } from '../pouch';
+import { SCULPT } from '../hideout';
 import { pointEar } from './oddities';
 import { noise } from './strand';
 
@@ -100,7 +100,7 @@ export function createEye(c: Character, index: number): Eye {
     ctx.lineTo(cx + Math.cos(a) * (28 + (i % 4) * 2.5), cy + Math.sin(a) * (56 + (i % 4) * 5));
     ctx.stroke();
   }
-  disc(c.slitPupils ? 6 : 17, 34, '#0c0908');
+  disc(17, 34, palette.pupil ?? '#0c0908');
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   const white = new THREE.MeshStandardMaterial({ map, roughness: 0.08 });
@@ -139,8 +139,9 @@ export function createEye(c: Character, index: number): Eye {
 
 /** The lids of a sculpted eye are part of the skin: these ones wait behind them for a blink. */
 export function createSculptedEye(c: Character, index: number): Eye {
-  const { x, y, z, r } = c.sculpture!.eyes[index];
-  const eye = createEye(c, index);
+  const { x, y, z, r, milky } = c.sculpture!.eyes[index];
+  const palette = milky ? { ...c.palette, iris: '#a9b5ab', irisRim: '#8b978e', irisRays: 'rgba(235,240,232,0.5)', pupil: '#8d988f' } : c.palette;
+  const eye = createEye({ ...c, palette }, index);
   const scale = (r * SCULPT.scale) / c.eyelids.ball;
   eye.root.scale.setScalar(scale);
   eye.root.position.set((x * SCULPT.scale) / 100, (y * SCULPT.scale + 600 - SCULPT.y) / 100, (z * SCULPT.scale) / 100);
