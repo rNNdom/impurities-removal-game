@@ -149,7 +149,7 @@ async function sample(gl: WebGL2RenderingContext, program: WebGLProgram, part: P
 
 /** Depth of the front of the skin over the plane of the face. */
 function measure(gl: WebGL2RenderingContext, program: WebGLProgram, part: number): DepthMap {
-  const map = { x: 130, y: 110, step: 2, columns: 371, rows: 461 };
+  const map = { x: 80, y: 110, step: 2, columns: 421, rows: 461 };
   const texture = target(gl, 0, map.columns, map.rows);
   gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
   gl.useProgram(program);

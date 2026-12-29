@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Character, Tint } from '../character';
-import { FOLD_GLSL } from './sculpt/fold';
+import { createFoldUniforms, FOLD_GLSL, type FoldUniforms } from './sculpt/fold';
 import grain from './sculpt/tools.glsl?raw';
 import { ORIGIN, UNIT } from '../head';
 import { createNoiseTexture, LAYER_AREA, type SkinLayers } from './layers';
@@ -8,7 +8,7 @@ import { createNoiseTexture, LAYER_AREA, type SkinLayers } from './layers';
 /** Soft bumps and dents that follow the tools. Those of lesions are baked in the aBump attribute. */
 export const TOOL_DENTS = 4;
 
-export interface SkinUniforms {
+export interface SkinUniforms extends FoldUniforms {
   uDents: { value: THREE.Vector4[] };
   uDentHeight: { value: number[] };
   uSmile: { value: number };
@@ -17,11 +17,8 @@ export interface SkinUniforms {
   uNoise: { value: THREE.Texture };
   /** Colour of the light that goes through the skin. */
   uGlow: { value: THREE.Color };
-  /** Only for sculpted faces: see sculpt/fold.ts. */
-  uFold: { value: THREE.Vector4 };
-  uSway: { value: THREE.Vector3 };
+  /** Only for sculpted faces, like the fold. */
   uClean: { value: number };
-  uFolds: { value: number };
   /** Middle of the mouth, sideways. */
   uMouth: { value: number };
 }
@@ -225,7 +222,8 @@ reflectedLight.directDiffuse *= mix(.5, 1., shade);`);
 export function createFoldingShadow(uniforms: SkinUniforms): THREE.MeshDepthMaterial {
   const material = new THREE.MeshDepthMaterial();
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uFold: uniforms.uFold, uSway: uniforms.uSway, uFolds: uniforms.uFolds });
+    const { uFold, uSway, uFoldPlace, uFoldTurn, uFoldShape, uBelly } = uniforms;
+    Object.assign(shader.uniforms, { uFold, uSway, uFoldPlace, uFoldTurn, uFoldShape, uBelly });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${FOLD_GLSL}`)
       .replace('#include <begin_vertex>', 'vec3 transformed = position; vec3 ignored = normal; foldSkin(transformed, ignored);');
@@ -244,10 +242,8 @@ export function createSkinMaterial(layers: SkinLayers, shared?: SkinUniforms): S
     uLayerB: { value: layers.textures[1] },
     uNoise: { value: createNoiseTexture() },
     uGlow: { value: new THREE.Color() },
-    uFold: { value: new THREE.Vector4() },
-    uSway: { value: new THREE.Vector3() },
+    ...createFoldUniforms(),
     uClean: { value: 0 },
-    uFolds: { value: 0 },
     uMouth: { value: 0 },
   };
   const material = new THREE.MeshStandardMaterial({ roughness: 0.55, vertexColors: !!shared });

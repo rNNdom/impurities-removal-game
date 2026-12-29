@@ -71,6 +71,7 @@ const NEEDS: Record<GoalKind, { all: ToolId[] } | { any: ToolId[] }> = {
   stone: { all: ['clamp', 'tweezers'] },
   comb: { all: ['clamp', 'tweezers'] },
   monocle: { all: ['tweezers'] },
+  bell: { all: ['clamp', 'tweezers'] },
 };
 
 /** Infinity for tools the shop does not sell. */

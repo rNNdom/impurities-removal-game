@@ -29,6 +29,7 @@ export type Kind =
   /** Things the client had lost on themselves. */
   | 'comb'
   | 'monocle'
+  | 'bell'
   /** The eyebrows themselves: can be shaved off, but never count towards the goal. */
   | 'browcore';
 

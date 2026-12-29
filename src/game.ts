@@ -123,6 +123,8 @@ export function diagnose(i: Item, owned?: readonly ToolId[]): Diagnosis {
       return { title: 'Piedra de sebo', advice: 'Está dura como un tonsilolito: tira de ella con las pinzas', tool: 'tweezers' };
     case 'comb':
       return { title: 'Una peineta', advice: 'Levanta la peluca y tira de ella con las pinzas', tool: 'tweezers' };
+    case 'bell':
+      return { title: 'Un cencerro', advice: 'Abre el pliegue y tira de él con las pinzas', tool: 'tweezers' };
     case 'monocle':
       return { title: 'Monóculo incrustado', advice: 'Desencájalo con las pinzas', tool: 'tweezers' };
   }
@@ -159,7 +161,7 @@ export class Game {
     /** Whether the face hides special finds. A restored visit keeps whatever it had. */
     finds = true,
   ) {
-    this.hideout = !character.sculpture ? null : character.sculpture.hideout === 'lid' ? new Lid() : new Pouch();
+    this.hideout = !character.sculpture ? null : character.sculpture.hideout === 'lid' ? new Lid() : new Pouch(character.sculpture.hideout);
     this.items = generateItems(character, seed, snapshot ? !!snapshot.finds : finds);
     const ordinary = this.items.filter((i) => !i.rare);
     if (!snapshot || snapshot.hp.length !== ordinary.length) return;

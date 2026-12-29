@@ -305,13 +305,23 @@ const CAMERA_HINTS: Record<CameraTool, [string, string]> = {
   pan: ['Mover vista.', 'Arrastra para recorrer la cara sin perder el zoom.'],
   orbit: ['Girar vista.', 'Arrastra para ver la cara desde otro ángulo.'],
 };
+/** What is said when something lost turns up. */
+const BELONGINGS = {
+  comb: '¡Una peineta de plata! La daba por perdida desde 1702.',
+  monocle: '¡Fuera monóculo! Debajo había más cara.',
+  bell: '¡Un cencerro! Por eso las ovejas lo seguían a todas partes.',
+};
 /** What some tools are for when there is something to open. */
 const HIDEOUT_HINTS: Record<string, Partial<Record<ToolId, string>>> = {
-  pouch: {
+  brontes: {
+    fingers: 'Aprietan granos y puntos negros. También abren el pliegue de la papada: arrastra un borde.',
+    tweezers: 'Agarra un pelo, una piedra o algo olvidado, y tira hacia la derecha con tensión pareja.',
+  },
+  zib: {
     fingers: 'Aprietan granos y puntos negros. También abren la bolsa: arrastra su borde para mirar dentro.',
     tweezers: 'Agarra una piedra de sebo y tira hacia la derecha con tensión pareja hasta que salga.',
   },
-  lid: {
+  vlado: {
     fingers: 'Aprietan granos y puntos negros. También levantan la peluca: arrástrala hacia arriba.',
     clamp: 'Muerde el borde de la peluca y levántala: se queda abierta. Tócala con los dedos para quitarla.',
     tweezers: 'Agarra un pelo, una piedra o algo olvidado, y tira hacia la derecha con tensión pareja.',
@@ -326,7 +336,7 @@ function setCameraTool(next: CameraTool | null): void {
   $('camera-pan').setAttribute('aria-pressed', String(next === 'pan'));
   $('camera-orbit').setAttribute('aria-pressed', String(next === 'orbit'));
   const label = labelOf(tool, career.profile.upgrades);
-  const [name, hint] = next ? CAMERA_HINTS[next] : [`${label.name}.`, HIDEOUT_HINTS[game.character.sculpture?.hideout ?? '']?.[tool.id] ?? label.hint];
+  const [name, hint] = next ? CAMERA_HINTS[next] : [`${label.name}.`, HIDEOUT_HINTS[game.character.id]?.[tool.id] ?? label.hint];
   $('tool-name').textContent = name;
   $('tool-hint').textContent = hint;
 }
@@ -939,7 +949,7 @@ function attach(): void {
       sound.found(item.rare);
       findCard.show(announce(career, item));
     } else if (!game.finished && game.items.every((i) => i.kind !== item.kind || i.hp <= 0)) sound.goal();
-    if (isBelonging(item)) toast(item.kind === 'comb' ? '¡Una peineta de plata! La daba por perdida desde 1702.' : '¡Fuera monóculo! Debajo había más cara.');
+    if (isBelonging(item)) toast(BELONGINGS[item.kind as keyof typeof BELONGINGS]);
     if (item.kind !== 'browcore' && item.kind !== 'hydration' && !isBelonging(item)) jarWidget.update(jarSoFar(career), item.kind);
     panelDirty = true;
     if (!celebrated && game.finished) {

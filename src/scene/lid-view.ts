@@ -3,6 +3,7 @@ import type { Vector } from '../hideout';
 import { HINGE, LID_EDGE, lidAngles, overLid, turnLid, type Lid } from '../lid';
 import type { Item, Point } from '../types';
 import { HideoutView, Holder, SCALE, sculptToWorld, worldToSculpt, type Piece } from './hideout-view';
+import { shapeFold } from './sculpt/fold';
 import type { SkinUniforms } from './skin';
 import { Strand } from './strand';
 
@@ -103,6 +104,6 @@ export class LidView extends HideoutView {
   }
 
   dress(uniforms: SkinUniforms): void {
-    uniforms.uFolds.value = 0;
+    shapeFold(uniforms, null);
   }
 }

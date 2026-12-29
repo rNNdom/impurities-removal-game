@@ -2,23 +2,8 @@ import { clamp } from './geometry';
 import { pullSpring as pull, SCULPT, type Hideout, type Spring, type Vector } from './hideout';
 import type { Item, Point } from './types';
 
-/**
- * A fold of skin that opens. In its space x goes along the slit, y across it and z outwards. One open sculpture is
- * folded shut by moving everything around the slit towards its middle line.
- */
-export const POUCH = { x: 0.59, y: -0.46, z: 0.74, roll: 0.42, turn: -0.3 };
-export const FOLD = {
-  middle: 0.02, halfX: 0.42, halfY: 0.225, reach: 0.25, shut: 0.97,
-  /** How much less the lip gives away from where it is held, and how wide the part that follows the hand is. */
-  local: 0.32, width: 0.26,
-  /** Loose flesh that sways: its centre and size. */
-  belly: { x: 0.04, y: -0.3, z: 0.2, r: 0.42 },
-};
-
 export type Lip = 'upper' | 'lower';
 export const LIPS: Lip[] = ['upper', 'lower'];
-/** How far out each lip sticks. */
-export const LIP_Z: Record<Lip, number> = { upper: 0.2, lower: 0.36 };
 
 export interface FoldState {
   /** 0 shut, 1 as sculpted, more when stretched. */
@@ -32,60 +17,131 @@ export interface FoldState {
 
 export const shutFold = (): FoldState => ({ upper: 0, lower: 0, upperAt: 0, lowerAt: 0, sway: { x: 0, y: 0, z: 0 } });
 
-const slitHalf = (x: number) => FOLD.halfY * Math.sqrt(Math.max(0, 1 - (x / FOLD.halfX) ** 2));
-
-/** Where a height of the open sculpture ends up. The same formula runs on the graphics card: see FOLD_GLSL. */
-export function fold(x: number, y: number, s: FoldState): number {
-  const v = y - FOLD.middle;
-  const h = slitHalf(x);
-  const [amount, at] = v > 0 ? [s.upper, s.upperAt] : [s.lower, s.lowerAt];
-  const open = amount * (1 - FOLD.local + FOLD.local * Math.exp(-(((x - at) / FOLD.width) ** 2)));
-  const k = (1 - open) * FOLD.shut;
-  const a = Math.abs(v);
-  return FOLD.middle + Math.sign(v) * (a < h ? a * (1 - k) : a - h * k * Math.exp(-(((a - h) / FOLD.reach) ** 2)));
+export interface FoldShape {
+  /** Where it is in the sculpture, and how it is turned: first on the plane of the face, then sideways. */
+  place: Vector;
+  roll: number;
+  turn: number;
+  /** Middle line of the slit, half its length and half its height as sculpted, and how far around it the skin follows. */
+  middle: number;
+  halfX: number;
+  halfY: number;
+  /** How its ends close: 0.5 round like an ellipse, 1 pointed like a leaf. */
+  ends: number;
+  reach: number;
+  /** Loose flesh that sways: its centre and size. */
+  belly: Vector & { r: number };
+  /** How far out each lip sticks. */
+  lipZ: Record<Lip, number>;
+  /** Depth at which the hand works inside, and the least and the most that things inside may stick out. */
+  inside: number;
+  rest: [number, number];
+  /** Half size of the part of the face that moves with it. */
+  over: { x: number; y: number };
+  /** Where the cord of each clamp is tied, in the sculpture: an ear, a shirt, a tooth. */
+  anchors: Record<Lip, Vector>;
 }
 
-/** The whole movement of a point: folded and swayed. */
-export function bend({ x, y, z }: Vector, s: FoldState): Vector {
-  const { belly } = FOLD;
-  const loose = Math.exp(-((x - belly.x) ** 2 + (y - belly.y) ** 2 + (z - belly.z) ** 2) / belly.r ** 2);
-  return { x: x + s.sway.x * loose, y: fold(x, y, s) + s.sway.y * loose, z: z + s.sway.z * loose };
+/** How much of the way the lips go to shut it. */
+export const SHUT = 0.97;
+/** How much less the lip gives away from where it is held, and how wide the part that follows the hand is. */
+export const LOCAL = 0.32;
+export const WIDTH = 0.26;
+
+/**
+ * A fold of skin that opens. In its space x goes along the slit, y across it and z outwards. One open sculpture is
+ * folded shut by moving everything around the slit towards its middle line.
+ */
+export class Fold {
+  private readonly c: number[];
+  constructor(readonly shape: FoldShape) {
+    const { roll, turn } = shape;
+    this.c = [Math.cos(roll), Math.sin(roll), Math.cos(turn), Math.sin(turn)];
+  }
+
+  private half(x: number): number {
+    const { halfX, halfY, ends } = this.shape;
+    return halfY * Math.max(0, 1 - (x / halfX) ** 2) ** ends;
+  }
+
+  /** Where a height of the open sculpture ends up. The same formula runs on the graphics card: see FOLD_GLSL. */
+  across(x: number, y: number, s: FoldState): number {
+    const { middle, reach } = this.shape;
+    const v = y - middle;
+    const h = this.half(x);
+    const [amount, at] = v > 0 ? [s.upper, s.upperAt] : [s.lower, s.lowerAt];
+    const open = amount * (1 - LOCAL + LOCAL * Math.exp(-(((x - at) / WIDTH) ** 2)));
+    const k = (1 - open) * SHUT;
+    const a = Math.abs(v);
+    return middle + Math.sign(v) * (a < h ? a * (1 - k) : a - h * k * Math.exp(-(((a - h) / reach) ** 2)));
+  }
+
+  /** The whole movement of a point: folded and swayed. */
+  bend({ x, y, z }: Vector, s: FoldState): Vector {
+    const { belly } = this.shape;
+    const loose = Math.exp(-((x - belly.x) ** 2 + (y - belly.y) ** 2 + (z - belly.z) ** 2) / belly.r ** 2);
+    return { x: x + s.sway.x * loose, y: this.across(x, y, s) + s.sway.y * loose, z: z + s.sway.z * loose };
+  }
+
+  edge(x: number, lip: Lip, s: FoldState): number {
+    return this.across(x, this.shape.middle + (lip === 'upper' ? 1 : -1) * this.half(x), s);
+  }
+
+  /** Whether something behind the slit can be reached with the lips as they are. */
+  exposes({ x, y }: Point, s: FoldState, margin = 0.055): boolean {
+    return s.upper + s.lower > 0.35 && y < this.edge(x, 'upper', s) + margin && y > this.edge(x, 'lower', s) - margin;
+  }
+
+  fromSculpt(p: Vector): Vector {
+    const { place } = this.shape;
+    const [cr, sr, ct, st] = this.c;
+    const [dx, dy, dz] = [p.x - place.x, p.y - place.y, p.z - place.z];
+    const x = cr * dx + sr * dy;
+    return { x: ct * x + st * dz, y: -sr * dx + cr * dy, z: -st * x + ct * dz };
+  }
+  toSculpt(q: Vector): Vector {
+    const { place } = this.shape;
+    const [cr, sr, ct, st] = this.c;
+    const x = ct * q.x - st * q.z;
+    return { x: cr * x - sr * q.y + place.x, y: sr * x + cr * q.y + place.y, z: st * q.x + ct * q.z + place.z };
+  }
+
+  /** Between its space and the plane of the face, at the depth where the contents are. */
+  readonly toPlane = ({ x, y }: Point): Point => {
+    const p = this.toSculpt({ x, y, z: this.shape.inside / 2 });
+    return { x: SCULPT.x + p.x * SCULPT.scale, y: SCULPT.y - p.y * SCULPT.scale };
+  };
+  readonly fromPlane = (p: Point): Point => {
+    const o = this.toPlane({ x: 0, y: 0 });
+    const [a, b] = [this.toPlane({ x: 1, y: 0 }), this.toPlane({ x: 0, y: 1 })].map((v) => ({ x: v.x - o.x, y: v.y - o.y }));
+    const [dx, dy] = [p.x - o.x, p.y - o.y];
+    const det = a.x * b.y - a.y * b.x;
+    return { x: (dx * b.y - dy * b.x) / det, y: (a.x * dy - a.y * dx) / det };
+  };
+
+  /** The part of the face that moves with it, in its space. */
+  readonly over = (q: Point): boolean => (q.x / this.shape.over.x) ** 2 + ((q.y + 0.03) / this.shape.over.y) ** 2 < 1;
 }
 
-export const lipEdge = (x: number, lip: Lip, s: FoldState) => fold(x, FOLD.middle + (lip === 'upper' ? 1 : -1) * slitHalf(x), s);
+/** The pouch on the cheek of Zib. */
+export const CHEEK = new Fold({
+  place: { x: 0.59, y: -0.46, z: 0.74 }, roll: 0.42, turn: -0.3,
+  middle: 0.02, halfX: 0.42, halfY: 0.225, ends: 0.5, reach: 0.25,
+  belly: { x: 0.04, y: -0.3, z: 0.2, r: 0.42 },
+  lipZ: { upper: 0.2, lower: 0.36 }, inside: 0.2, rest: [0.05, 0.25],
+  over: { x: 0.6, y: 0.55 },
+  anchors: { upper: { x: 1.02, y: 0.36, z: -0.12 }, lower: { x: 0.98, y: -1.66, z: 0.62 } },
+});
 
-/** Whether something behind the slit can be reached with the lips as they are. */
-export const isExposed = (x: number, y: number, s: FoldState, margin = 0.055): boolean =>
-  s.upper + s.lower > 0.35 && y < lipEdge(x, 'upper', s) + margin && y > lipEdge(x, 'lower', s) - margin;
-
-const [cr, sr, ct, st] = [Math.cos(POUCH.roll), Math.sin(POUCH.roll), Math.cos(POUCH.turn), Math.sin(POUCH.turn)];
-
-export function toPouch(p: Vector): Vector {
-  const [dx, dy, dz] = [p.x - POUCH.x, p.y - POUCH.y, p.z - POUCH.z];
-  const x = cr * dx + sr * dy;
-  return { x: ct * x + st * dz, y: -sr * dx + cr * dy, z: -st * x + ct * dz };
-}
-export function fromPouch(q: Vector): Vector {
-  const x = ct * q.x - st * q.z;
-  return { x: cr * x - sr * q.y + POUCH.x, y: sr * x + cr * q.y + POUCH.y, z: st * q.x + ct * q.z + POUCH.z };
-}
-
-/** Depth inside the pouch at which its contents are, to go back and forth between it and the plane of the face. */
-const INSIDE = 0.1;
-export function pouchToPlane(x: number, y: number): Point {
-  const p = fromPouch({ x, y, z: INSIDE });
-  return { x: SCULPT.x + p.x * SCULPT.scale, y: SCULPT.y - p.y * SCULPT.scale };
-}
-export function planeToPouch(p: Point): Point {
-  const o = pouchToPlane(0, 0);
-  const [a, b] = [pouchToPlane(1, 0), pouchToPlane(0, 1)].map((v) => ({ x: v.x - o.x, y: v.y - o.y }));
-  const [dx, dy] = [p.x - o.x, p.y - o.y];
-  const det = a.x * b.y - a.y * b.x;
-  return { x: (dx * b.y - dy * b.x) / det, y: (a.x * dy - a.y * dx) / det };
-}
-
-/** The part of the face that moves with the pouch, in its space. */
-export const overPouch = (q: Point) => (q.x / 0.6) ** 2 + ((q.y + 0.03) / 0.55) ** 2 < 1;
+/** Between the chins of Brontes. */
+export const CHINS = new Fold({
+  place: { x: 0.02, y: -1.18, z: 0.95 }, roll: 0, turn: 0,
+  middle: 0, halfX: 0.54, halfY: 0.23, ends: 1, reach: 0.25,
+  belly: { x: 0, y: -0.3, z: 0.1, r: 0.6 },
+  lipZ: { upper: 0.2, lower: 0.26 }, inside: 0.04, rest: [-0.25, 0.1],
+  over: { x: 0.7, y: 0.56 },
+  anchors: { upper: { x: 0.06, y: -0.7, z: 1.12 }, lower: { x: 0.35, y: -2.3, z: 0.9 } },
+});
 
 /** A clamp needs this much lip to hold on to. */
 const HOLD = 0.3;
@@ -107,10 +163,17 @@ export class Pouch implements Hideout<Lip> {
   onUnseal: () => void = () => {};
   onOverstretch: () => void = () => {};
 
-  readonly sore = pouchToPlane(0, 0);
-  readonly fromPlane = planeToPouch;
-  readonly toPlane = ({ x, y }: Point) => pouchToPlane(x, y);
-  readonly over = overPouch;
+  readonly sore: Point;
+  readonly fromPlane: Fold['fromPlane'];
+  readonly toPlane: Fold['toPlane'];
+  readonly over: Fold['over'];
+
+  constructor(readonly fold: Fold) {
+    this.fromPlane = fold.fromPlane;
+    this.toPlane = fold.toPlane;
+    this.over = fold.over;
+    this.sore = fold.toPlane({ x: 0, y: 0 });
+  }
 
   get held(): Lip | null {
     return this.grab?.lip ?? null;
@@ -119,8 +182,7 @@ export class Pouch implements Hideout<Lip> {
     this.clamps[lip] = null;
   }
   reaches(item: Item): boolean {
-    const { x, y } = planeToPouch(item);
-    return isExposed(x, y, this.state);
+    return this.fold.exposes(this.fromPlane(item), this.state);
   }
 
   get free(): number {
@@ -135,13 +197,13 @@ export class Pouch implements Hideout<Lip> {
     return LIPS.find((l) => {
       if (this.clamps[l] === null) return false;
       const x = l === 'upper' ? this.state.upperAt : this.state.lowerAt;
-      return Math.hypot(p.x - x, p.y - lipEdge(x, l, this.state) - (l === 'upper' ? 0.1 : -0.1)) < 0.17;
+      return Math.hypot(p.x - x, p.y - this.fold.edge(x, l, this.state) - (l === 'upper' ? 0.1 : -0.1)) < 0.17;
     }) ?? null;
   }
 
   /** The hand takes hold. False when that lip is held by a clamp already. */
   press(p: Point): boolean {
-    const [top, bottom] = LIPS.map((l) => lipEdge(p.x, l, this.state));
+    const [top, bottom] = LIPS.map((l) => this.fold.edge(p.x, l, this.state));
     // Shut, both lips are in the same place: the first movement tells which one
     const lip = top - bottom < 0.12 ? null : Math.abs(p.y - top) < Math.abs(p.y - bottom) ? 'upper' : 'lower';
     if (lip && this.clamps[lip] !== null) return false;
@@ -197,7 +259,7 @@ export class Pouch implements Hideout<Lip> {
       const spring = this.lips[lip];
       const held = this.clamps[lip];
       if (grab?.lip === lip) {
-        const wanted = grab.start + ((grab.hand.y - grab.from.y) * (lip === 'upper' ? 1 : -1)) / FOLD.halfY;
+        const wanted = grab.start + ((grab.hand.y - grab.from.y) * (lip === 'upper' ? 1 : -1)) / this.fold.shape.halfY;
         // Gives freely at first and more and more reluctantly later
         let target = wanted < 0.8 ? Math.max(0, wanted) : 0.8 + 0.85 * (1 - Math.exp(-(wanted - 0.8) * 0.95));
         if (this.sealed && target < 0.36) target *= 0.55;

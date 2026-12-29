@@ -293,15 +293,16 @@ export class Stage {
   private createHideout({ hideout, items, character }: Game): HideoutView | null {
     const sculpture = sculptureOf(character);
     if (!sculpture) return null;
-    if (hideout instanceof Pouch) return new PouchView(hideout, items, this.faceMesh);
-    if (!(hideout instanceof Lid) || !this.wig) return null;
     const metal = createSculptMaterial();
-    const own = Object.fromEntries((['comb', 'monocle'] as const).map((kind) => {
-      const { geometry, at } = sculpture.pieces[kind]!;
-      const mesh = new THREE.Mesh(geometry, metal);
-      mesh.position.copy(at);
-      return [kind, mesh];
+    const own = Object.fromEntries((['comb', 'monocle', 'bell'] as const).flatMap((kind) => {
+      const piece = sculpture.pieces[kind];
+      if (!piece) return [];
+      const mesh = new THREE.Mesh(piece.geometry, metal);
+      mesh.position.copy(piece.at);
+      return [[kind, mesh]];
     }));
+    if (hideout instanceof Pouch) return new PouchView(hideout, items, this.faceMesh, own);
+    if (!(hideout instanceof Lid) || !this.wig) return null;
     const view = new LidView(hideout, items, this.faceMesh, this.wig, own);
     view.onSnap = (at) => {
       for (let k = 0; k < 4; k++) this.drop(at, view.outwards(), random(0.02, 0.05), '#e2b740');
@@ -1356,6 +1357,7 @@ export class Stage {
       this.hideout!.pull(g.item, by);
       position.add(by).addScaledVector(normal, small * 0.55);
       // What has a handle is taken by it: the crest of the comb, the rim of the monocle
+      if (g.item.kind === 'bell') position.addScaledVector(up, 0.3);
       if (g.item.kind === 'comb') position.addScaledVector(up, 0.32);
       if (g.item.kind === 'monocle') position.addScaledVector(up, -r);
       direction = normal.clone().addScaledVector(right, 0.7).addScaledVector(up, -0.7);
@@ -1811,7 +1813,6 @@ export class Stage {
 
   /** What the skin has to know of the hideout. */
   private followFold(): void {
-    this.uniforms.uFolds.value = 0;
     this.hideout?.dress(this.uniforms);
     this.uniforms.uClean.value = this.hideout?.clean ?? 0;
   }

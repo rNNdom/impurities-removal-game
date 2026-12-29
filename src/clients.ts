@@ -129,7 +129,7 @@ export const CLIENTS: Client[] = [
     lure: 'mirror',
     rumour: 'Alguien muy grande no viene porque nunca ha cabido en un espejo.',
     story: 'Cuida ovejas y no le gusta que lo miren a los ojos. Al ojo. Ya sabes.',
-    request: 'Con cuidado con el ojo, que es el único que tengo.',
+    request: 'Mírame entre las papadas, que suena algo. Y cuidado con el ojo, que solo tengo uno.',
     pay: 420,
     thanks: {
       1: 'Se me ha caído una lágrima. Son cuatro litros, perdón por el suelo.',

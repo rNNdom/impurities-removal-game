@@ -21,8 +21,8 @@ export interface Piece {
   /** Where it is right now, in the space of the hideout. */
   now: Vector;
   seen: number;
-  /** Modelled with the face, so it has its own size and position. */
-  own: boolean;
+  /** Modelled with the face, so it has its own size, and its own place with everything open. */
+  own: Vector | null;
 }
 
 function lumpGeometry(seed: number): THREE.BufferGeometry {
@@ -119,10 +119,11 @@ export abstract class HideoutView {
       mesh.castShadow = mesh.receiveShadow = true;
       this.root.add(mesh);
       const at = hideout.fromPlane(item);
-      const piece: Piece = { item, mesh, at, z: 0, now: { ...at, z: 0 }, seen: item.hp, own: !!baked };
+      const piece: Piece = { item, mesh, at, z: 0, now: { ...at, z: 0 }, seen: item.hp, own: null };
       this.pieces.push(piece);
       if (baked) {
-        piece.now = this.unproject(mesh.position);
+        piece.own = piece.now = this.unproject(mesh.position);
+        piece.z = piece.own.z;
         continue;
       }
       // The skin is modelled open. Around the middle as well, or a bump beside it would still cover half of it
@@ -213,11 +214,12 @@ export abstract class HideoutView {
     this.clean += (this.share - this.clean) * (1 - Math.exp(-dt * 3));
     for (const p of this.pieces) {
       const { hp, r, seed, kind } = p.item;
-      const now = hp > 0 ? (p.own ? p.now : this.settle(p)) : null;
-      p.mesh.visible = !!now && (!p.own || !isTucked(p.item) || !!this.settle(p));
-      if (!now) continue;
-      p.now = now;
-      p.mesh.position.copy(this.project(now));
+      // What is not tucked away stays where it is
+      const settled = isTucked(p.item) ? this.settle(p) : { ...p.at, z: p.z };
+      p.mesh.visible = hp > 0 && !!settled;
+      if (hp <= 0 || !settled) continue;
+      p.now = p.own ? { x: p.own.x + settled.x - p.at.x, y: p.own.y + settled.y - p.at.y, z: settled.z } : settled;
+      p.mesh.position.copy(this.project(p.now));
       if (this.pulled?.item === p.item) p.mesh.position.add(this.pulled.by);
       if (p.own) continue;
       p.seen += (hp - p.seen) * (1 - Math.exp(-dt * 14));

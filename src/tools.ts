@@ -25,7 +25,7 @@ export const TOOLS: Tool[] = [
     hint: 'Acércalo a cada pelo de nariz y oreja.' },
   { id: 'needle', name: 'Aguja', mode: 'grip', radius: 6.5, kinds: ['pimple', 'ingrown'],
     hint: 'Arrastra suave a la derecha: abre espinillas y libera pelos encarnados.' },
-  { id: 'tweezers', name: 'Pinzas', mode: 'grip', radius: 6.5, kinds: ['ingrown', 'brow', 'nose', 'ear', 'stone', 'comb', 'monocle'],
+  { id: 'tweezers', name: 'Pinzas', mode: 'grip', radius: 6.5, kinds: ['ingrown', 'brow', 'nose', 'ear', 'stone', 'comb', 'monocle', 'bell'],
     hint: 'Agarra y tira con tensión pareja. Si tiras muy fuerte, el pelo se corta.' },
   { id: 'fingers', name: 'Dedos', mode: 'grip', radius: 6.5, kinds: ['blackhead', 'pimple'],
     hint: 'Arrastra a la derecha para apretar. Los puntos negros que se tocan salen juntos.' },
@@ -89,6 +89,7 @@ export const TECHNIQUES: Partial<Record<ToolId, Partial<Record<Kind, Technique>>
     stone: technique(0.6, 0.34, 1.3),
     comb: technique(0.62, 0.3, 2.6),
     monocle: technique(0.55, 0.3, 2.4),
+    bell: technique(0.62, 0.3, 2.8),
   },
   fingers: { blackhead: technique(0.58, 0.24, 1.5), pimple: technique(0.6, 0.26, 1.6) },
   extractor: { blackhead: technique(0.52, 0.36, 2.1) },
@@ -118,4 +119,5 @@ export const GOALS: Goal[] = [
   { kind: 'stone', name: 'Piedras de sebo' },
   { kind: 'comb', name: 'Peineta perdida' },
   { kind: 'monocle', name: 'Monóculo' },
+  { kind: 'bell', name: 'Cencerro perdido' },
 ];

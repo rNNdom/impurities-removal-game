@@ -304,6 +304,12 @@ export class Sound {
         this.play('key', 0.5, 1.15);
         this.play('glob', 0.35, 1.35, 0.06);
         return this.knock('plip', 0.8, 0.8, 0.4, 3);
+      case 'bell':
+        // Never the ring of metal: it is still full of grease
+        this.play('glob', 0.7, 0.75);
+        this.play('bar', 0.4, 0.75, 0.14);
+        this.play('bar', 0.28, 0.75, 0.42);
+        return this.knock('splurt', 0.8, 0.8, 0.4, 3);
       case 'comb':
       case 'monocle':
         // Metal that has been stuck in grease for centuries

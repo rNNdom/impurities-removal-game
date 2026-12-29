@@ -31,7 +31,7 @@ const PLAN: Record<string, { kinds: GoalKind[]; total: number }> = {
   zib: { kinds: ['blackhead', 'pimple', 'crust', 'dust', 'sebum', 'stone'], total: 175 },
   seta: { kinds: ['blackhead', 'pimple', 'ingrown', 'brow', 'dust', 'hydration'], total: 215 },
   vlado: { kinds: ['blackhead', 'pimple', 'brow', 'nose', 'ear', 'crust', 'hydration', 'sebum', 'stone', 'comb', 'monocle'], total: 214 },
-  brontes: { kinds: ['blackhead', 'pimple', 'ingrown', 'beard', 'mustache', 'brow', 'crust', 'grime'], total: 435 },
+  brontes: { kinds: ['blackhead', 'pimple', 'ingrown', 'beard', 'nose', 'crust', 'grime', 'sebum', 'stone', 'bell'], total: 306 },
   triz: {
     kinds: ['blackhead', 'pimple', 'ingrown', 'beard', 'mustache', 'brow', 'nose', 'ear', 'crust', 'grime', 'dust', 'hydration'],
     total: 765,

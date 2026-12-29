@@ -2,12 +2,12 @@ import * as THREE from 'three';
 import type { Character } from '../../character';
 import { depthOf, setDepth } from '../../depth';
 import { SCULPT } from '../../hideout';
-import { FOLD, POUCH, toPouch } from '../../pouch';
 import { bake, type Part } from './bake';
+import brontes from './brontes.glsl?raw';
 import vlado from './vlado.glsl?raw';
 import zib from './zib.glsl?raw';
 
-type Role = 'skin' | 'rest' | 'lid' | 'comb' | 'monocle';
+type Role = 'skin' | 'rest' | 'lid' | 'comb' | 'monocle' | 'bell';
 
 /** `front` is the part whose depth is what tools rest on. */
 const SOURCES: Record<string, { code: string; front: number; parts: (Part & { role: Role })[] }> = {
@@ -18,6 +18,17 @@ const SOURCES: Record<string, { code: string; front: number; parts: (Part & { ro
       { id: 0, role: 'skin', min: [-1.42, -2, -1], max: [1.42, 1.78, 1.22], cell: 0.0165 },
       { id: 1, role: 'rest', min: [-1.95, -3.1, -1.2], max: [1.95, -1.3, 1.05], cell: 0.034 },
       { id: 2, role: 'rest', min: [-1.35, -1, -0.1], max: [1.35, 0.7, 1.2], cell: 0.0125 },
+    ],
+  },
+  brontes: {
+    code: brontes,
+    front: 0,
+    parts: [
+      { id: 0, role: 'skin', min: [-1.75, -2.3, -1.05], max: [1.75, 1.75, 1.45], cell: 0.019 },
+      { id: 1, role: 'rest', min: [-2.3, -3.5, -1.5], max: [2.3, -1.95, 1.1], cell: 0.038 },
+      { id: 2, role: 'rest', min: [-0.35, -0.85, 0.9], max: [0.4, -0.45, 1.2], cell: 0.0095 },
+      { id: 3, role: 'rest', min: [-0.25, 1.1, 0.05], max: [0.5, 2, 0.7], cell: 0.0135 },
+      { id: 4, role: 'bell', min: [-0.25, -1.45, 0.7], max: [0.3, -0.95, 1.2], cell: 0.0085 },
     ],
   },
   vlado: {
@@ -66,20 +77,22 @@ async function model(c: Character): Promise<void> {
   const { geometries, depth } = await bake(code, parts, front);
   // Eyes are not part of the skin, and the hole of the pouch is not there while it is shut
   const { z, columns, x: x0, y: y0, step } = depth;
-  const [ct, st, cr, sr] = [Math.cos(POUCH.turn), Math.sin(POUCH.turn), Math.cos(POUCH.roll), Math.sin(POUCH.roll)];
+  const { eyes, hideout } = c.sculpture!;
   for (let i = 0; i < z.length; i++) {
     const x = (x0 + (i % columns) * step - SCULPT.x) / SCULPT.scale;
     const y = (SCULPT.y - y0 - Math.floor(i / columns) * step) / SCULPT.scale;
-    for (const eye of c.sculpture!.eyes) {
+    for (const eye of eyes) {
       const d2 = (x - eye.x) ** 2 + (y - eye.y) ** 2;
       if (d2 < eye.r ** 2) z[i] = Math.max(z[i], (eye.z + Math.sqrt(eye.r ** 2 - d2)) * SCULPT.scale);
     }
-    if (c.sculpture!.hideout !== 'pouch') continue;
-    const q = toPouch({ x, y, z: POUCH.z + 0.2 });
-    const across = (q.y - FOLD.middle) / (FOLD.halfY + 0.05);
-    if ((q.x / FOLD.halfX) ** 2 + across ** 2 > 1) continue;
-    const level = 0.26 - across * 0.08;
-    z[i] = Math.max(z[i], (POUCH.z + (level + st * (cr * (x - POUCH.x) + sr * (y - POUCH.y))) / ct) * SCULPT.scale);
+    if (hideout === 'lid') continue;
+    const { place, roll, turn, middle, halfX, halfY, lipZ } = hideout.shape;
+    const q = hideout.fromSculpt({ x, y, z: place.z + lipZ.upper });
+    const across = (q.y - middle) / (halfY + 0.05);
+    if ((q.x / halfX) ** 2 + across ** 2 > 1) continue;
+    const level = (lipZ.upper + lipZ.lower) / 2 - 0.02 - (across * (lipZ.lower - lipZ.upper)) / 2;
+    const along = Math.cos(roll) * (x - place.x) + Math.sin(roll) * (y - place.y);
+    z[i] = Math.max(z[i], (place.z + (level + Math.sin(turn) * along) / Math.cos(turn)) * SCULPT.scale);
   }
   setDepth(c.id, depth);
 

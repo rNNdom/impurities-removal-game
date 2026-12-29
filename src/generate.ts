@@ -2,7 +2,8 @@ import { distanceToBrow, isSkin, type Character } from './character';
 import { distance, inPolygon, lerp } from './geometry';
 import { eyeOpening } from './head';
 import { sculptToPlane } from './lid';
-import { pouchToPlane } from './pouch';
+import { isBelonging } from './hideout';
+import { CHEEK, CHINS, type Fold } from './pouch';
 import { generateRares } from './rares';
 import { between, createRng, intBetween } from './rng';
 import type { Item, Kind, Point } from './types';
@@ -11,23 +12,32 @@ import type { Item, Kind, Point } from './types';
 export const GENERATOR_VERSION = 3;
 
 /** What each hideout holds, in its space, with the radius in plane units: soft lumps, stones between them and lost things. */
-const TUCKED: Record<'pouch' | 'lid', Partial<Record<Kind, number[][]>>> = {
-  pouch: {
+type Contents = Partial<Record<Kind, number[][]>>;
+const TUCKED: { fold: Fold | 'lid'; contents: Contents }[] = [
+  { fold: CHEEK, contents: {
     sebum: [
       [-0.2, -0.07, 16], [-0.09, -0.12, 18], [0.03, -0.14, 19], [0.15, -0.12, 17], [0.24, -0.04, 14], [-0.12, 0, 15], [0.01, -0.03, 17],
       [0.13, 0.01, 16], [-0.22, 0.04, 13], [-0.05, 0.1, 15], [0.17, 0.11, 13],
     ],
     stone: [[-0.15, 0.1, 11], [0.07, 0.08, 12], [0.08, -0.07, 10.5], [0.21, 0.045, 11], [-0.04, 0.04, 10]],
-  },
-  lid: {
+  } },
+  { fold: CHINS, contents: {
+    sebum: [
+      [-0.33, 0.01, 15], [-0.22, -0.09, 18], [-0.08, -0.13, 19], [0.09, -0.13, 18], [0.23, -0.09, 18], [0.34, 0, 15], [-0.2, 0.07, 16],
+      [0.21, 0.07, 16], [-0.32, -0.06, 13], [0.33, -0.07, 13], [-0.09, 0.13, 14], [0.1, 0.13, 14],
+    ],
+    stone: [[-0.25, 0, 11], [0.26, 0, 12], [-0.14, -0.04, 11], [0.15, -0.03, 11], [0.01, 0.12, 10]],
+    bell: [[0, 0, 34]],
+  } },
+  { fold: 'lid', contents: {
     sebum: [
       [0.2, 0.88, 15], [0.31, 0.84, 17], [0.43, 0.82, 18], [0.56, 0.82, 17], [0.68, 0.86, 15], [0.28, 0.93, 13], [0.77, 0.9, 13],
       [0.37, 0.91, 14], [0.62, 0.92, 15], [0.5, 0.9, 13],
     ],
     stone: [[0.22, 0.975, 10], [0.35, 0.965, 11], [0.48, 0.955, 10], [0.68, 0.93, 11]],
     comb: [[0.46, 1.06, 40]],
-  },
-};
+  } },
+];
 /** Where the monocle sits, on the plane, and the radius of its rim. */
 const MONOCLE = { x: 411, y: 505, r: 64 };
 
@@ -203,10 +213,10 @@ export function generateItems(c: Character, seed: number, finds = true): Item[] 
   // --- Hidden in a fold, always in the same places give or take ------------
   if (c.sculpture) {
     const { hideout } = c.sculpture;
-    const toPlane = hideout === 'lid' ? sculptToPlane : ({ x, y }: Point) => pouchToPlane(x, y);
-    for (const [kind, places] of Object.entries(TUCKED[hideout]) as [Kind, number[][]][])
+    const toPlane = hideout === 'lid' ? sculptToPlane : hideout.toPlane;
+    for (const [kind, places] of Object.entries(TUCKED.find((t) => t.fold === hideout)!.contents) as [Kind, number[][]][])
       for (const [x, y, r] of places)
-        if (kind === 'comb') add(kind, toPlane({ x, y }), r);
+        if (isBelonging({ kind })) add(kind, toPlane({ x, y }), r);
         else add(kind, toPlane({ x: x + between(rng, -0.012, 0.012), y: y + between(rng, -0.008, 0.008) }), r * between(rng, 0.92, 1.12));
     if (c.amounts.monocle[1]) add('monocle', MONOCLE, MONOCLE.r);
   }
