@@ -157,7 +157,7 @@ export class Pouch implements Hideout<Lip> {
   /** Still stuck together with what has dried on the edge. */
   sealed = true;
   grab: { lip: Lip | null; from: Point; hand: Point; start: number; strain: number } | null = null;
-  private readonly lips: Record<Lip, Spring> = { upper: { value: 0, speed: 0 }, lower: { value: 0, speed: 0 } };
+  protected readonly lips: Record<Lip, Spring> = { upper: { value: 0, speed: 0 }, lower: { value: 0, speed: 0 } };
   private readonly swing: Record<'x' | 'y' | 'z', Spring> = { x: { value: 0, speed: 0 }, y: { value: 0, speed: 0 }, z: { value: 0, speed: 0 } };
 
   onUnseal: () => void = () => {};
@@ -253,6 +253,11 @@ export class Pouch implements Hideout<Lip> {
     for (let i = 0; i < steps; i++) this.step(dt / steps);
   }
 
+  /** What a lip does when nothing holds it: where it goes, and how stiffly. It falls shut slowly and wobbles. */
+  protected idle(_: number): [target: number, stiffness: number, damping: number] {
+    return [0, 34, 4.6];
+  }
+
   private step(dt: number): void {
     const { grab, state, swing } = this;
     for (const lip of LIPS) {
@@ -275,7 +280,7 @@ export class Pouch implements Hideout<Lip> {
           swing.y.speed += lip === 'upper' ? -2 : 2;
           this.onOverstretch();
         }
-      } else if (held === null) pull(spring, 0, 34, 4.6, dt); // falls shut slowly and wobbles
+      } else if (held === null) pull(spring, ...this.idle(dt), dt);
       else pull(spring, held, 120, 7, dt);
       if (spring.value < 0) Object.assign(spring, { value: -spring.value * 0.2, speed: Math.abs(spring.speed) * 0.25 });
       state[lip] = spring.value;
@@ -289,3 +294,37 @@ export class Pouch implements Hideout<Lip> {
     for (const k of ['x', 'y', 'z'] as const) state.sway[k] = clamp(swing[k].value, -0.16, 0.16);
   }
 }
+
+/** Seconds the mouth on the cheek stays open, shows its teeth as a warning, and keeps shut. */
+const CHEW = { open: 3, warning: 0.55, shut: 1.3 };
+
+/** A mouth where there should not be one. It chews on its own, and bites whatever is inside when it shuts. */
+export class Maw extends Pouch {
+  sealed = false;
+  private clock = CHEW.open + CHEW.warning;
+  onBite: () => void = () => {};
+
+  update(dt: number): void {
+    const before = this.clock;
+    const shutting = CHEW.open + CHEW.warning;
+    this.clock = (this.clock + dt) % (shutting + CHEW.shut);
+    // Something holds it open: it can only chew on air
+    if (before < shutting && this.clock >= shutting && this.free === 2 && !this.held) this.onBite();
+    super.update(dt);
+  }
+
+  protected idle(): [number, number, number] {
+    if (this.clock < CHEW.open) return [0.95, 60, 9];
+    return this.clock < CHEW.open + CHEW.warning ? [1.12 + 0.05 * Math.sin(this.clock * 60), 90, 9] : [0, 700, 34];
+  }
+}
+
+/** The mouth on the cheek of Triz. */
+export const MAW = new Fold({
+  place: { x: 0.74, y: -0.42, z: 0.55 }, roll: 1.2, turn: 0,
+  middle: 0, halfX: 0.285, halfY: 0.195, ends: 0.5, reach: 0.2,
+  belly: { x: 0, y: -0.1, z: 0, r: 0.4 },
+  lipZ: { upper: 0.07, lower: 0.07 }, inside: 0, rest: [-0.25, 0.02],
+  over: { x: 0.45, y: 0.44 },
+  anchors: { upper: { x: 0.28, y: -0.4, z: 0.9 }, lower: { x: 1.14, y: -0.12, z: 0 } },
+});

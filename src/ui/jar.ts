@@ -6,7 +6,7 @@ import type { GoalKind } from '../types';
 export type Layer = 'sebum' | 'stone' | 'shroom' | 'spore' | 'grime' | 'pimple' | 'blackhead' | 'crust' | 'ingrown' | 'hair' | 'dust';
 
 const LAYER_OF: Partial<Record<GoalKind, Layer>> = {
-  sebum: 'sebum', stone: 'stone', shroom: 'shroom', spore: 'spore', grime: 'grime', pimple: 'pimple', blackhead: 'blackhead', crust: 'crust', ingrown: 'ingrown', dust: 'dust',
+  sebum: 'sebum', stone: 'stone', shroom: 'shroom', spore: 'spore', grime: 'grime', pimple: 'pimple', boil: 'pimple', blackhead: 'blackhead', crust: 'crust', ingrown: 'ingrown', dust: 'dust',
   beard: 'hair', mustache: 'hair', brow: 'hair', nose: 'hair', ear: 'hair',
 };
 /** From the bottom up: what is wet and heavy sinks, dust settles on top. Always the same, so layers never swap places. */

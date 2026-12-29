@@ -11,7 +11,7 @@ import type { GoalKind, Kind, Point } from '../src/types';
 const onEyeball = (c: Character, p: Point) =>
   c.eyes.some((e, i) => {
     const gap = eyeOpening(c, i, p.x);
-    return !!gap && Math.abs(p.x - e.x) < 40 * Math.min(1, c.eyeReach ?? 1) && p.y > gap.top + 2 && p.y < gap.bottom - 2;
+    return !!gap && Math.abs(p.x - e.x) < (c.sculpture ? 40 * (c.eyeReach ?? (c.sculpture.eyes[i].r * 250 * 0.95) / 55) : 40) && p.y > gap.top + 2 && p.y < gap.bottom - 2;
   });
 
 const seeds = Array.from({ length: 60 }, (_, i) => i * 7919 + 1);
@@ -33,8 +33,8 @@ const PLAN: Record<string, { kinds: GoalKind[]; total: number }> = {
   vlado: { kinds: ['blackhead', 'pimple', 'brow', 'nose', 'ear', 'crust', 'hydration', 'sebum', 'stone', 'comb', 'monocle'], total: 214 },
   brontes: { kinds: ['blackhead', 'pimple', 'ingrown', 'beard', 'nose', 'crust', 'grime', 'sebum', 'stone', 'bell'], total: 306 },
   triz: {
-    kinds: ['blackhead', 'pimple', 'ingrown', 'beard', 'mustache', 'brow', 'nose', 'ear', 'crust', 'grime', 'dust', 'hydration'],
-    total: 765,
+    kinds: ['blackhead', 'pimple', 'ingrown', 'beard', 'nose', 'ear', 'crust', 'dust', 'hydration', 'sebum', 'stone', 'boil', 'duck'],
+    total: 398,
   },
 };
 
@@ -75,7 +75,7 @@ describe('generator', () => {
     const misplaced = some.flatMap((seed) =>
       generateItems(c, seed)
         .filter((item) => {
-          if (isTucked(item) || ['monocle', 'spore', 'shroom'].includes(item.kind)) return false; // these have places of their own
+          if (isTucked(item) || ['monocle', 'spore', 'shroom', 'boil'].includes(item.kind)) return false; // these have places of their own
           if (isEyeItem(item)) return !c.eyes.some((e) => inEllipse(item, e, 14)) || onEyeball(c, item);
           if (c.eyes.some((e) => inEllipse(item, e)) || inEllipse(item, c.mouth)) return true;
           if (onSkin.includes(item.kind)) return !isSkin(c, item);

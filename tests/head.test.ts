@@ -16,7 +16,8 @@ describe.each(CHARACTERS)('head surface of $id', (c) => {
     expect(missed).toEqual([]);
   });
 
-  it('picks the ears from both sides, also with the cheek right behind them', () => {
+  // Sculpted ears are part of the face
+  it.skipIf(!!c.sculpture)('picks the ears from both sides, also with the cheek right behind them', () => {
     const hairs = [11, 12, 13].flatMap((seed) => generateItems(c, seed).filter((i) => i.kind === 'ear'));
     if (c.amounts.ear[1]) expect(new Set(hairs.map((i) => i.x < 500)).size).toBe(2);
     const missed = hairs.filter((item) => {

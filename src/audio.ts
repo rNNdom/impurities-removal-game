@@ -1,7 +1,7 @@
 import type { ComboState } from './contracts';
 import { clamp } from './geometry';
 import * as synth from './synth';
-import type { Item, Rare, ToolId } from './types';
+import { isPimple, type Item, type Rare, type ToolId } from './types';
 
 const ONE_SHOTS = {
   plip: synth.plip, splurt: synth.splurt, pluck: synth.pluck, key: synth.key, tick: synth.tick, bubble: synth.bubble,
@@ -116,7 +116,7 @@ export function phaseHits({ id }: Rare, step: number, steps: number): Hit[] {
 export function extractionPitch({ kind, r }: Pick<Item, 'kind' | 'r'>): number {
   // Special finds are far larger than anything these slopes were made for
   if (kind === 'blackhead') return Math.max(0.62, 1.6 - ((r - 1.8) / 2.2) * 0.85);
-  if (kind === 'pimple') return Math.max(0.62, 1.25 - ((r - 5) / 4) * 0.5);
+  if (isPimple(kind)) return Math.max(0.62, 1.25 - ((r - 5) / 4) * 0.5);
   return 1;
 }
 
@@ -283,7 +283,7 @@ export class Sound {
       gain.gain.setTargetAtTime(0, now, 0.015);
       return;
     }
-    const base = item.kind === 'pimple' ? 130 : 240;
+    const base = isPimple(item.kind) ? 130 : 240;
     const frequency = base * extractionPitch(item) * 2 ** (progress * 1.3);
     breath.frequency.setTargetAtTime(frequency, now, 0.03);
     gain.gain.setTargetAtTime(0.025 + progress * 0.05, now, 0.04);
@@ -293,6 +293,17 @@ export class Sound {
     // Two pops, or three for the big ones. A strip already takes out many at once: one each.
     const pops = tool === 'strip' ? 1 : item.kind === 'pimple' || (item.kind === 'blackhead' && item.r > 2.8) ? 3 : 2;
     switch (item.kind) {
+      case 'boil':
+        this.play('splurt', 1, 0.62);
+        this.play('glob', 0.8, 0.7, 0.05);
+        this.play('dollop', 0.6, 0.7, 0.2);
+        return this.knock('splurt', 0.9, 0.55, 0.6, 3);
+      case 'duck':
+        // A squeak, as far as something full of spit can squeak
+        this.play('glob', 0.7, 0.9);
+        this.play('bubble', 0.4, 0.7, 0.16);
+        this.play('bubble', 0.34, 0.95, 0.27);
+        return this.knock('plip', 0.8, 0.85, 0.4, 3);
       case 'pimple': return this.knock('splurt', 0.95, extractionPitch(item), 0.6, pops);
       case 'blackhead': return this.knock('plip', 0.85, extractionPitch(item), 0.6, pops);
       case 'sebum': {

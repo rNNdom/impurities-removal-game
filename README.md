@@ -89,7 +89,6 @@ Pasarse de fuerza o afeitar a contrapelo irrita la piel y baja la calificación.
 | `src/growths.ts`, `src/scene/growths.ts` | Esporas y hongos del Señor Seta |
 | `src/pouch.ts`, `src/lid.ts` y sus vistas en `src/scene/` | La bolsa de Zib y la peluca del Conde |
 | `src/scene/sculpt/`, `src/depth.ts` | Caras esculpidas: modelado al cargar, pliegue y profundidad |
-| `src/scene/oddities.ts` | Cuernos de Triz |
 | `src/profile.ts` | Monedas, herramientas, mejoras y visitas, con su guardado |
 | `src/career.ts` | Une perfil y visita: retomar, migrar, cobrar una sola vez y armar la sala |
 | `src/character.ts` | Presets de personaje: colores, relieve, zonas y cantidades |

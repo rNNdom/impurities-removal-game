@@ -204,7 +204,9 @@ function spot(c: Character, rng: Rng, kind: GoalKind, size: number): Point | nul
       const d = ball + size + between(rng, 0, 2);
       const p = { x: eye.x + (rng() < 0.5 ? 1 : -1) * Math.cos(a) * d, y: eye.y + Math.sin(a) * d };
       // Closer to the eye than anything else gets, which is what the distance is for
-      return isSkin({ ...c, eyes: [] }, p, size) ? p : null;
+      // Some have another eye right there
+      const blocked = c.sculpture?.eyes.some((e, i) => i !== index && distance(c.eyes[i], p) < e.r * SCULPT.scale + size);
+      return !blocked && isSkin({ ...c, eyes: [] }, p, size) ? p : null;
     }
     case 'brow': {
       const all = c.brows.flat();

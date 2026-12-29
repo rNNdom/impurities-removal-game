@@ -47,10 +47,10 @@ void main() {
   float ao = clamp(1. - 1.9 * o, 0., 1.);
   // What it is changes from one vertex to the next: asking around it as well turns steps into a soft border
   vec3 s = normalize(cross(n, abs(n.y) < .9 ? vec3(0, 1, 0) : vec3(1, 0, 0))), t = cross(n, s);
-  float m = map(p).y, wetKind = m == 6. || m == 8. ? m : 0., share = wetKind > 0. ? 1. : 0.;
+  float m = map(p).y, wetKind = m != 1. ? m : 0., share = wetKind > 0. ? 1. : 0.;
   if (uPart == 0) for (int i = 0; i < 8; i++) {
     float an = float(i) * .7854, k2 = map(p + (s * cos(an) + t * sin(an)) * uCell * (i % 2 == 0 ? 1.7 : .9)).y;
-    if (k2 == 6. || k2 == 8.) { share += 1.; wetKind = k2; }
+    if (k2 != 1.) { share += 1.; wetKind = k2; }
   }
   share /= 9.;
   vec3 a = vec3(.5), blood, glow = vec3(0); float rough = .5, wet = .2;

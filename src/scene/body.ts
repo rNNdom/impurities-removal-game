@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import type { Character, Lock } from '../character';
 import { BACK_DEPTH, halfWidth, headZ, ORIGIN, profile, ROUNDNESS, toWorld, UNIT } from '../head';
 import { SCULPT } from '../hideout';
-import { pointEar } from './oddities';
 import { noise } from './strand';
 
 const FRONT_COLUMNS = 440;
@@ -137,10 +136,16 @@ export function createEye(c: Character, index: number): Eye {
   return { root, ball, upper, lower, white };
 }
 
+const TINTS = {
+  milky: { iris: '#a9b5ab', irisRim: '#8b978e', irisRays: 'rgba(235,240,232,0.5)', pupil: '#8d988f' },
+  green: { iris: '#5f9a2c', irisRim: '#23400e', irisRays: 'rgba(215,245,140,0.5)' },
+  red: { iris: '#c8321e', irisRim: '#560d06', irisRays: 'rgba(255,180,120,0.55)' },
+};
+
 /** The lids of a sculpted eye are part of the skin: these ones wait behind them for a blink. */
 export function createSculptedEye(c: Character, index: number): Eye {
-  const { x, y, z, r, milky } = c.sculpture!.eyes[index];
-  const palette = milky ? { ...c.palette, iris: '#a9b5ab', irisRim: '#8b978e', irisRays: 'rgba(235,240,232,0.5)', pupil: '#8d988f' } : c.palette;
+  const { x, y, z, r, tint } = c.sculpture!.eyes[index];
+  const palette = { ...c.palette, ...(tint && TINTS[tint]) };
   const eye = createEye({ ...c, palette }, index);
   const scale = (r * SCULPT.scale) / c.eyelids.ball;
   eye.root.scale.setScalar(scale);
@@ -171,7 +176,6 @@ export function createEar(c: Character, index: number): THREE.Mesh {
   geometry.rotateX(Math.PI / 2);
   // rotateX(+90°) turns the lathe axis towards the viewer.
   geometry.scale((ear.rx + 6) * UNIT, ear.ry * UNIT, 1);
-  pointEar(geometry, c, ear.ry, Math.sign(ear.x - ORIGIN.x));
   const mesh = new THREE.Mesh(
     geometry,
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, side: THREE.DoubleSide }),

@@ -10,7 +10,7 @@ import { anchor, diagnose, Game, Grip, hitDistance, isHair, LET_GO, suction, typ
 import { clamp, distance } from './geometry';
 import { depthOf } from './depth';
 import { hasArrived } from './economy';
-import { isBelonging } from './hideout';
+import { isBelonging, isTucked } from './hideout';
 import { Pressure } from './pressure';
 import { Overlay, type Gauge } from './overlay';
 import { phaseOf } from './rares';
@@ -318,10 +318,16 @@ const CAMERA_HINTS: Record<CameraTool, [string, string]> = {
 const BELONGINGS = {
   comb: '¡Una peineta de plata! La daba por perdida desde 1702.',
   monocle: '¡Fuera monóculo! Debajo había más cara.',
+  duck: '¡Un patito de goma! Se lo tragó un martes y no quiso decir nada.',
   bell: '¡Un cencerro! Por eso las ovejas lo seguían a todas partes.',
 };
 /** What some tools are for when there is something to open. */
 const HIDEOUT_HINTS: Record<string, Partial<Record<ToolId, string>>> = {
+  triz: {
+    fingers: 'Aprietan granos, forúnculos y puntos negros. También abren la boca de la mejilla, si se deja.',
+    clamp: 'Muerde un labio de la boca de la mejilla antes que ella a ti: así se queda abierta.',
+    tweezers: 'Agarra un pelo, una piedra o algo tragado, y tira hacia la derecha con tensión pareja.',
+  },
   seta: {
     fingers: 'Aprietan granos y puntos negros. Pásalos por los poros con esporas: revientan uno tras otro.',
     tweezers: 'Agarra un hongo y tira hacia la derecha con tensión pareja hasta que salga la raíz.',
@@ -530,6 +536,19 @@ function letLipGo(): void {
   stage.bite(part);
   sound.bite();
   navigator.vibrate?.(16);
+}
+
+/** The mouth on the cheek has shut. If a tool was in there, it lets go of everything. */
+function bitten(): void {
+  sound.bite();
+  const inside = (grip && isTucked(grip.item)) || (mode === 'paint' && tool.id === 'scraper' && !!cursor && !!pointAtHideout(cursor));
+  if (!inside) return;
+  release();
+  game.slip();
+  stage.pain = 1;
+  sound.snap();
+  navigator.vibrate?.([30, 20, 30]);
+  toast('¡Ñam! Te mordió. Sujétala con una tenaza.');
 }
 
 function startGrip(p: Point): void {
@@ -897,7 +916,7 @@ function update(dt: number): void {
       if (!strip && !stage.showingStrip) overlay.outline(stage.stripOutline(p));
     } else overlay.cursor(cursor, reach() / stage.unitsPerPixel);
     if (mode === 'idle' && diagnoses(tool.id) && !strip && !stage.showingStrip && !(tool.id === 'strip' && game.stripCatch(p).length)) {
-      const near = game.nearest(p, Math.max(5, 9 * stage.unitsPerPixel), (kind) => ['blackhead', 'pimple', 'ingrown', 'crust', 'grime', 'spore', 'shroom'].includes(kind));
+      const near = game.nearest(p, Math.max(5, 9 * stage.unitsPerPixel), (kind) => ['blackhead', 'pimple', 'boil', 'ingrown', 'crust', 'grime', 'spore', 'shroom'].includes(kind));
       // Only after resting on it: with hundreds around, instant tags would flicker nonstop
       if (near !== hovered.item) hovered = { item: near, since: clock };
       if (near && clock - hovered.since > 0.3) overlay.tag({ at: stage.project(near), ...examine(near) });
@@ -979,6 +998,7 @@ function attach(): void {
     }
   };
   if (game.hideout) {
+    if ('onBite' in game.hideout) game.hideout.onBite = bitten;
     game.hideout.onUnseal = () => {
       stage.unseal();
       sound.unsealed();

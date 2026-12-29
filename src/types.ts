@@ -33,8 +33,15 @@ export type Kind =
   /** Fungi: pores full of spores, that pop, and mushrooms with their root. */
   | 'spore'
   | 'shroom'
+  /** A pimple the size of an eye. Works like one. */
+  | 'boil'
+  /** What the mouth on the cheek had swallowed. */
+  | 'duck'
   /** The eyebrows themselves: can be shaved off, but never count towards the goal. */
   | 'browcore';
+
+/** Has to be opened with the needle and squeezed. */
+export const isPimple = (kind: Kind): boolean => kind === 'pimple' || kind === 'boil';
 
 export type GoalKind = Exclude<Kind, 'browcore'>;
 

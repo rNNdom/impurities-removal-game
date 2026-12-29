@@ -23,11 +23,11 @@ export const TOOLS: Tool[] = [
     hint: 'Pasadas lentas hacia abajo, siempre con espuma. Enjuágala al llenarse.' },
   { id: 'trimmer', name: 'Recortador', mode: 'paint', radius: 13, kinds: ['nose', 'ear'],
     hint: 'Acércalo a cada pelo de nariz y oreja.' },
-  { id: 'needle', name: 'Aguja', mode: 'grip', radius: 6.5, kinds: ['pimple', 'ingrown'],
+  { id: 'needle', name: 'Aguja', mode: 'grip', radius: 6.5, kinds: ['pimple', 'boil', 'ingrown'],
     hint: 'Arrastra suave a la derecha: abre espinillas y libera pelos encarnados.' },
-  { id: 'tweezers', name: 'Pinzas', mode: 'grip', radius: 6.5, kinds: ['ingrown', 'brow', 'nose', 'ear', 'stone', 'comb', 'monocle', 'bell', 'shroom'],
+  { id: 'tweezers', name: 'Pinzas', mode: 'grip', radius: 6.5, kinds: ['ingrown', 'brow', 'nose', 'ear', 'stone', 'comb', 'monocle', 'bell', 'shroom', 'duck'],
     hint: 'Agarra y tira con tensión pareja. Si tiras muy fuerte, el pelo se corta.' },
-  { id: 'fingers', name: 'Dedos', mode: 'grip', radius: 6.5, kinds: ['blackhead', 'pimple', 'spore'],
+  { id: 'fingers', name: 'Dedos', mode: 'grip', radius: 6.5, kinds: ['blackhead', 'pimple', 'boil', 'spore'],
     hint: 'Arrastra a la derecha para apretar. Los puntos negros que se tocan salen juntos.' },
   { id: 'extractor', name: 'Extractor', mode: 'grip', radius: 6.5, kinds: ['blackhead'],
     hint: 'Más lento que los dedos, pero más suave con la piel.' },
@@ -80,7 +80,7 @@ const technique = (
 ): Technique => ({ center, width, seconds, effect, excess });
 
 export const TECHNIQUES: Partial<Record<ToolId, Partial<Record<Kind, Technique>>>> = {
-  needle: { pimple: technique(0.45, 0.5, 0.35, 'open'), ingrown: technique(0.45, 0.46, 0.7, 'open') },
+  needle: { pimple: technique(0.45, 0.5, 0.35, 'open'), boil: technique(0.45, 0.42, 0.9, 'open'), ingrown: technique(0.45, 0.46, 0.7, 'open') },
   tweezers: {
     ingrown: technique(0.5, 0.32, 1.7, 'clean', 'snap'),
     brow: technique(0.55, 0.5, 0.28, 'clean', 'snap'),
@@ -91,8 +91,9 @@ export const TECHNIQUES: Partial<Record<ToolId, Partial<Record<Kind, Technique>>
     monocle: technique(0.55, 0.3, 2.4),
     bell: technique(0.62, 0.3, 2.8),
     shroom: technique(0.58, 0.32, 1.9),
+    duck: technique(0.6, 0.32, 2),
   },
-  fingers: { blackhead: technique(0.58, 0.24, 1.5), pimple: technique(0.6, 0.26, 1.6) },
+  fingers: { blackhead: technique(0.58, 0.24, 1.5), pimple: technique(0.6, 0.26, 1.6), boil: technique(0.62, 0.28, 3) },
   extractor: { blackhead: technique(0.52, 0.36, 2.1) },
   vacuum: { blackhead: technique(0.66, 0.42, 0.8) },
 };
@@ -123,4 +124,6 @@ export const GOALS: Goal[] = [
   { kind: 'bell', name: 'Cencerro perdido' },
   { kind: 'spore', name: 'Poros con esporas' },
   { kind: 'shroom', name: 'Hongos' },
+  { kind: 'boil', name: 'Forúnculos' },
+  { kind: 'duck', name: 'Algo que se tragó' },
 ];

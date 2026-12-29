@@ -20,7 +20,7 @@ Cada uno llega al **comprar** la pieza que lo atrae (`lure`), aunque luego se qu
 | Señor Seta | Señor muy raro | Helechos | 300 | 280 | ~175 |
 | Conde Vlado | Vampiro | Candelabro | 450 | 360 | ~210 |
 | Brontes | Cíclope | Espejo gigante | 600 | 420 | ~305 |
-| Triz | Mutante | Lámpara de lava | 900 | 800 | ~765 |
+| Triz | Mutante | Lámpara de lava | 900 | 800 | ~400 |
 
 No cuentan para que venga Don Popi. Sus caras quedan fijadas por semilla en `tests/fixtures/stage-4.json`, igual que las demás.
 
@@ -50,4 +50,9 @@ No cuentan para que venga Don Popi. Sus caras quedan fijadas por semilla en `tes
 - 9 hongos: se arrancan con las pinzas, con su raíz.
 - **Suavizar los agujeros:** interruptor en su ficha para quien tenga tripofobia. Los cambia por bultitos lisos y se recuerda (`popina:soft-holes`). Su retrato nunca los enseña.
 
-Los rasgos propios de los demás (cuernos) están en `src/scene/oddities.ts`.
+## Triz: la boca de la mejilla
+
+- Escultura en `src/scene/sculpt/triz.glsl`: dos cabezas, seis ojos que parpadean cada uno por su cuenta, cuernos y papadas.
+- 10 forúnculos (posiciones en `src/growths.ts`): se abren con la aguja y se vacían con los dedos.
+- La boca de la mejilla se abre y se cierra sola (`Maw` en `src/pouch.ts`). Si se cierra con una herramienta dentro, muerde: suelta lo agarrado y corta la racha, pero no cuenta como daño. Con una tenaza en un labio ya no muerde; con una en cada labio se queda abierta del todo.
+- Dentro hay 7 bultos de sebo (espátula), 3 piedras y un pato de goma (pinzas).

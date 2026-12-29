@@ -12,13 +12,12 @@ import { reducedMotion } from '../motion';
 import { phaseOf } from '../rares';
 import { STRIP, stripHalfWidth } from '../strip';
 import { toolById } from '../tools';
-import type { Item, Point, Rare, ToolId } from '../types';
+import { isPimple, type Item, type Point, type Rare, type ToolId } from '../types';
 import { Batch } from './batch';
 import { createClogGeometry, createClogMaterial } from './clog';
 import { createBust, createEar, createEye, createHeadGeometry, createLocks, createSculptedEye, createTowel, type Eye } from './body';
 import { createChair, createDecor, createSample } from './decor';
 import { SkinLayers } from './layers';
-import { createOddities } from './oddities';
 import { createFind, createTrophy, pullLength, type FindLook, type FindModel, type Trophy } from './finds';
 import { Growths } from './growths';
 import type { HideoutView } from './hideout-view';
@@ -286,8 +285,7 @@ export class Stage {
     caster.castShadow = true;
     caster.scale.setScalar(0.992);
     this.eyes = c.eyes.map((_, i) => createEye(c, i));
-    const oddities = createOddities(c);
-    const head = [caster, this.faceMesh, ...(c.towelStyle ? [createTowel(c, c.towelStyle)] : []), ...(oddities ? [oddities] : []), ...(c.locks.length ? [createLocks(c)] : []), ...c.ears.map((_, i) => createEar(c, i)), ...this.eyes.map((e) => e.root)];
+    const head = [caster, this.faceMesh, ...(c.towelStyle ? [createTowel(c, c.towelStyle)] : []), ...(c.locks.length ? [createLocks(c)] : []), ...c.ears.map((_, i) => createEar(c, i)), ...this.eyes.map((e) => e.root)];
     const bust = createBust(c);
     this.head.add(...head);
     this.scene.add(bust);
@@ -298,7 +296,7 @@ export class Stage {
     const sculpture = sculptureOf(character);
     if (!sculpture) return null;
     const metal = createSculptMaterial();
-    const own = Object.fromEntries((['comb', 'monocle', 'bell'] as const).flatMap((kind) => {
+    const own = Object.fromEntries((['comb', 'monocle', 'bell', 'duck'] as const).flatMap((kind) => {
       const piece = sculpture.pieces[kind];
       if (!piece) return [];
       const mesh = new THREE.Mesh(piece.geometry, metal);
@@ -402,7 +400,7 @@ export class Stage {
     this.irritationStale = false;
     layers.clear('irritation');
     for (const i of game.items)
-      if (i.hp > 0 && (i.kind === 'pimple' || i.kind === 'ingrown')) layers.splat('irritation', i, i.r * (i.rare ? 2 : 2.5), 0.75, 0.3);
+      if (i.hp > 0 && (isPimple(i.kind) || i.kind === 'ingrown')) layers.splat('irritation', i, i.r * (i.rare ? 2 : i.kind === 'boil' ? 1.9 : 2.5), 0.75, 0.3);
     for (const s of game.sores) layers.splat('irritation', s, 22, s.level, 0.25);
     for (const m of this.marks) layers.splat('irritation', m, m.radius, 0.6 * (1 - m.age / m.life), 0.2);
   }
@@ -426,7 +424,7 @@ export class Stage {
     if (this.pores) for (const batch of Object.values(this.pores)) this.retireBatch(batch);
     const { items } = this.game;
     const count = (kind: Item['kind']) => items.filter((i) => i.kind === kind && i.hp > 0).length;
-    const [blackheads, pimples] = [count('blackhead'), count('pimple')];
+    const [blackheads, pimples] = [count('blackhead'), count('pimple') + count('boil')];
     const { head } = this;
     // Unit-sized parts facing +Z, scaled to each pore
     this.pores = {
@@ -438,7 +436,7 @@ export class Stage {
     };
     // Finds first: the blackheads around them rest on their bump
     for (const item of [...items].sort((a, b) => Number(!!b.rare) - Number(!!a.rare)))
-      if (item.hp > 0 && (item.kind === 'blackhead' || item.kind === 'pimple' || item.kind === 'ingrown')) this.createLesion(item);
+      if (item.hp > 0 && (item.kind === 'blackhead' || isPimple(item.kind) || item.kind === 'ingrown')) this.createLesion(item);
   }
 
   private createLesion(item: Item): void {
@@ -448,7 +446,7 @@ export class Stage {
       item, normal, base: v3(itemPosition(c, item)), rotation: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal),
       parts: {}, bump: [], bumpHeight: 0, reach: item.r * UNIT * 1.25, riders: [], raised: 0, strand: null, closing: -1,
     };
-    const parts: PorePart[] = item.rare ? [] : item.kind === 'blackhead' ? ['rim', 'hole', 'cap'] : item.kind === 'pimple' ? ['head', 'dot'] : [];
+    const parts: PorePart[] = item.rare ? [] : item.kind === 'blackhead' ? ['rim', 'hole', 'cap'] : isPimple(item.kind) ? ['head', 'dot'] : [];
     // Same speck for all, but turned, stretched and tinted differently on each pore
     const tone = new THREE.Color().setScalar(0.85 + noise(item.seed, 51) * 0.5);
     for (const part of parts) lesion.parts[part] = this.pores![part].add(part === 'cap' ? tone : undefined);
@@ -470,7 +468,7 @@ export class Stage {
     const position = this.faceMesh.geometry.getAttribute('position');
     const bump: Lesion['bump'] = [];
     const [column, row] = [Math.floor(item.x / 20), Math.floor(item.y / 20)];
-    const cells = item.rare ? Math.ceil((radius / UNIT) * 2.5 / 20) : 1;
+    const cells = item.rare || item.kind === 'boil' ? Math.ceil((radius / UNIT) * 2.5 / 20) : 1;
     for (let x = column - cells; x <= column + cells; x++)
       for (let y = row - cells; y <= row + cells; y++)
         for (const vertex of this.vertexCells.get(x * 1000 + y) ?? []) {
@@ -524,7 +522,7 @@ export class Stage {
     const { item, normal, base } = l;
     const out = 1 - item.hp;
     const r = item.r * UNIT;
-    let height = item.kind === 'pimple' ? r * 1.05 * (1 - out * 0.85) : item.kind === 'ingrown' ? r * 0.55 : 0;
+    let height = isPimple(item.kind) ? r * 1.05 * (1 - out * 0.85) : item.kind === 'ingrown' ? r * 0.55 : 0;
     if (l.closing >= 0) height *= Math.max(0, 1 - l.closing * 3);
     this.setBump(l, height);
     const root = base.clone().addScaledVector(normal, lift + height + l.raised);
@@ -549,7 +547,7 @@ export class Stage {
           straight: this.gripPose?.item === item && this.gripPose.tool === 'vacuum',
         }, out));
       }
-    } else if (item.kind === 'pimple') {
+    } else if (isPimple(item.kind)) {
       place('head', l.closing < 0 ? r * (1 - out) : 0);
       place('dot', item.open || l.closing >= 0 ? r * shut : 0, l.closing < 0 ? r * (0.2 * (1 - out) + 0.03) : r * 0.08);
       if (out > 0 && l.closing < 0) {
@@ -662,7 +660,7 @@ export class Stage {
     const { item } = find;
     this.scatterBits(find);
     this.kick = 0.7;
-    if (item.kind === 'pimple') this.pain = 1;
+    if (isPimple(item.kind)) this.pain = 1;
     this.springs[2].velocity += this.gripPose?.item === item ? 1.4 * this.toolScale : 0;
   }
 
@@ -952,7 +950,7 @@ export class Stage {
       lesion.strand = null;
       lesion.closing = 0;
       this.marks.push({ x: item.x, y: item.y, radius: item.kind === 'blackhead' ? item.r * 3 + 4 : item.r * (find ? 2.2 : 2.8), age: 0, life: item.kind === 'blackhead' ? 6 : 12 });
-      if (item.kind === 'pimple') {
+      if (isPimple(item.kind)) {
         this.pain = 1;
         const { palette } = this.game.character;
         for (let k = 0; k < 12; k++) this.drop(at, normal, item.r * UNIT * random(0.09, 0.26), item.rare?.golden ? '#e3b64c' : k % 5 ? (palette.goo?.pale ?? '#fbf0cd') : (palette.blood ?? '#c9402f'));
@@ -1906,8 +1904,9 @@ export class Stage {
     const look = this.gripPose ?? this.pointer;
     const c = this.game.character;
     const focus = look && ('item' in look ? itemPosition(c, look.item) : toWorld(look.x, look.y, surfaceZ(c, look.x, look.y) + 60));
-    const blink = this.time % 4.7 < 0.14 ? 1 : 0;
     this.eyes.forEach((eye, index) => {
+      // With more than two, every one minds its own business
+      const blink = (this.time + (this.eyes.length > 2 ? index * 1.37 : 0)) % 4.7 < 0.14 ? 1 : 0;
       const at = c.eyes[index];
       const pending = this.game.items.filter((i) => isEyeItem(i) && this.eyeOf(i) === index);
       const dirt = pending.length ? pending.filter((i) => i.hp > 0).length / pending.length : 0;

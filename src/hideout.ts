@@ -19,9 +19,9 @@ export const pullSpring = (s: Spring, target: number, stiffness: number, damping
 };
 
 /** Kinds that are found inside a hideout. */
-export const isTucked = ({ kind }: Pick<Item, 'kind'>) => kind === 'sebum' || kind === 'stone' || kind === 'comb' || kind === 'bell';
+export const isTucked = ({ kind }: Pick<Item, 'kind'>) => kind === 'sebum' || kind === 'stone' || kind === 'comb' || kind === 'bell' || kind === 'duck';
 /** Belongings of the client. They go back to them, not to the jar. */
-export const isBelonging = ({ kind }: Pick<Item, 'kind'>) => kind === 'comb' || kind === 'monocle' || kind === 'bell';
+export const isBelonging = ({ kind }: Pick<Item, 'kind'>) => kind === 'comb' || kind === 'monocle' || kind === 'bell' || kind === 'duck';
 
 /**
  * Something on a face that has to be opened to get to what it hides. Each has a flat space of its own, in the units
@@ -53,4 +53,6 @@ export interface Hideout<Part extends string = string> {
   update: (dt: number) => void;
   onUnseal: () => void;
   onOverstretch: () => void;
+  /** Some close on whatever is inside, without asking. */
+  onBite?: () => void;
 }

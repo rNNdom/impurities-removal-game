@@ -5,11 +5,11 @@ import { generateItems } from './generate';
 import { clamp, distance, distanceToSegment, lerp } from './geometry';
 import { isTucked, type Hideout } from './hideout';
 import { Lid } from './lid';
-import { Pouch } from './pouch';
+import { MAW, Maw, Pouch } from './pouch';
 import { phaseEnd, phaseOf, rareById, type RarePhase, type RareTechnique } from './rares';
 import { isUnderStrip, stripPosition } from './strip';
 import { TECHNIQUES, type Technique, type Tool } from './tools';
-import type { GoalKind, Item, Kind, Point, RareId, ToolId } from './types';
+import { isPimple, type GoalKind, type Item, type Kind, type Point, type RareId, type ToolId } from './types';
 
 /** Skin can only be hydrated once nothing dirty remains this close to it. */
 const HYDRATION_CLEARANCE = 30;
@@ -107,6 +107,10 @@ export function diagnose(i: Item, owned?: readonly ToolId[]): Diagnosis {
       return i.open
         ? { title: 'Pelo liberado', advice: 'Tira despacio con las pinzas', tool: 'tweezers' }
         : { title: 'Pelo encarnado', advice: 'Libéralo con la aguja', tool: 'needle' };
+    case 'boil':
+      return i.open
+        ? { title: 'Forúnculo abierto', advice: 'Aprieta con los dedos, sin prisa: hay para rato', tool: 'fingers' }
+        : { title: 'Forúnculo', advice: 'Pínchalo con la aguja', tool: 'needle' };
     case 'pimple':
       return i.open
         ? { title: 'Espinilla abierta', advice: 'Aprieta con los dedos', tool: 'fingers' }
@@ -129,6 +133,8 @@ export function diagnose(i: Item, owned?: readonly ToolId[]): Diagnosis {
       return { title: 'Poro con esporas', advice: 'Pasa el dedo por encima: revientan uno tras otro', tool: 'fingers' };
     case 'shroom':
       return { title: 'Hongo con raíz', advice: 'Arráncalo entero con las pinzas', tool: 'tweezers' };
+    case 'duck':
+      return { title: 'Algo que se tragó', advice: 'Sujeta la boca con una tenaza y tira con las pinzas', tool: 'tweezers' };
     case 'bell':
       return { title: 'Un cencerro', advice: 'Abre el pliegue y tira de él con las pinzas', tool: 'tweezers' };
     case 'monocle':
@@ -169,7 +175,8 @@ export class Game {
     /** Whether the face hides special finds. A restored visit keeps whatever it had. */
     finds = true,
   ) {
-    this.hideout = !character.sculpture?.hideout ? null : character.sculpture.hideout === 'lid' ? new Lid() : new Pouch(character.sculpture.hideout);
+    this.hideout = !character.sculpture?.hideout ? null : character.sculpture.hideout === 'lid' ? new Lid()
+      : character.sculpture.hideout === MAW ? new Maw(MAW) : new Pouch(character.sculpture.hideout);
     this.items = generateItems(character, seed, snapshot ? !!snapshot.finds : finds);
     const ordinary = this.items.filter((i) => !i.rare);
     if (!snapshot || snapshot.hp.length !== ordinary.length) return;
@@ -272,6 +279,11 @@ export class Game {
   private setCombo(combo: ComboState): void {
     this.combo = combo;
     this.onCombo(combo);
+  }
+
+  /** Something went wrong, but the skin is fine: only the run is lost. */
+  slip(): void {
+    if (this.combo.count) this.setCombo(cut(this.combo));
   }
 
   hurt(at: Point, amount = 0.6): void {
@@ -530,7 +542,7 @@ export class Grip {
   private get seconds(): number {
     if (this.rare) return this.rare.seconds;
     const { kind, r } = this.item;
-    const size = kind === 'blackhead' ? lerp(0.45, 1.1, (r - 1.8) / 2.2) : kind === 'pimple' ? lerp(0.6, 1, (r - 5) / 4) : 1;
+    const size = kind === 'blackhead' ? lerp(0.45, 1.1, (r - 1.8) / 2.2) : kind === 'pimple' ? lerp(0.6, 1, (r - 5) / 4) : 1; // boils take their time whatever their size
     return this.technique.seconds * size;
   }
 
@@ -551,7 +563,7 @@ export class Grip {
   /** Something still needs doing before this can finish. */
   get unprepared(): boolean {
     const { item, tool } = this;
-    if (item.kind === 'pimple') return tool.id !== 'needle' && !item.open;
+    if (isPimple(item.kind)) return tool.id !== 'needle' && !item.open;
     return item.kind === 'ingrown' && tool.id === 'tweezers' && !item.open;
   }
 
@@ -660,6 +672,7 @@ export const isHair = (kind: Kind) => HAIRS.has(kind);
 export function hitDistance(item: Item, a: Point, b: Point): number {
   const root = distanceToSegment(item, a, b);
   if (item.rare && !isHair(item.kind)) return Math.max(0, root - item.r);
+  if (item.kind === 'boil') return Math.max(0, root - item.r * 0.8);
   if (item.kind === 'spore') return Math.max(0, root - item.r * 0.6);
   // By the stem or by the cap, that leans up from it
   if (item.kind === 'shroom') return Math.max(0, Math.min(root, distanceToSegment({ x: item.x, y: item.y - item.r }, a, b)) - item.r);

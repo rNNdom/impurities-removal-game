@@ -5,10 +5,11 @@ import { SCULPT } from '../../hideout';
 import { bake, type Part } from './bake';
 import brontes from './brontes.glsl?raw';
 import seta from './seta.glsl?raw';
+import triz from './triz.glsl?raw';
 import vlado from './vlado.glsl?raw';
 import zib from './zib.glsl?raw';
 
-type Role = 'skin' | 'rest' | 'lid' | 'comb' | 'monocle' | 'bell';
+type Role = 'skin' | 'rest' | 'lid' | 'comb' | 'monocle' | 'bell' | 'duck';
 
 /** `front` is the part whose depth is what tools rest on. */
 const SOURCES: Record<string, { code: string; front: number; parts: (Part & { role: Role })[] }> = {
@@ -39,6 +40,17 @@ const SOURCES: Record<string, { code: string; front: number; parts: (Part & { ro
       { id: 0, role: 'skin', min: [-1.3, -2.1, -0.95], max: [1.3, 1.35, 1.4], cell: 0.0165 },
       { id: 1, role: 'rest', min: [-1.75, -3, -1.3], max: [1.75, -1.55, 0.75], cell: 0.034 },
       { id: 2, role: 'rest', min: [-1.5, 0.05, -1.5], max: [1.6, 2, 1.45], cell: 0.0185 },
+    ],
+  },
+  triz: {
+    code: triz,
+    front: 0,
+    parts: [
+      { id: 0, role: 'skin', min: [-1.7, -2.2, -0.95], max: [1.7, 1.65, 1.4], cell: 0.0185 },
+      { id: 1, role: 'rest', min: [-2.05, -3.3, -1.35], max: [2.05, -1.8, 0.95], cell: 0.036 },
+      { id: 2, role: 'rest', min: [-0.62, -0.75, 0.55], max: [0.95, 0.65, 1.15], cell: 0.0105 },
+      { id: 3, role: 'rest', min: [-1.6, 1, -0.3], max: [1.7, 2.1, 0.5], cell: 0.0145 },
+      { id: 4, role: 'duck', min: [0.52, -0.65, 0.3], max: [0.96, -0.2, 0.72], cell: 0.0065 },
     ],
   },
   vlado: {

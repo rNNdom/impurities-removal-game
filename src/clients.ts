@@ -145,7 +145,7 @@ export const CLIENTS: Client[] = [
     lure: 'lava',
     rumour: 'Algo se mueve en el desagüe. Lo atrae todo lo que burbujea y brilla en verde.',
     story: 'Tres ojos, cuatro orejas y ninguna toalla propia. Le contaron que aquí no se asusta nadie.',
-    request: 'Hazme de todo. Y si encuentras una oreja más, no la tires.',
+    request: 'Hazme de todo. Y cuidado con la boca de la mejilla, que muerde. Ayer se tragó algo.',
     pay: 800,
     thanks: {
       1: '¡Ay! Me ha dolido en las cuatro orejas.',

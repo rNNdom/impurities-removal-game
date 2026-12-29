@@ -2,9 +2,9 @@ import { distanceToBrow, isSkin, type Character } from './character';
 import { distance, inPolygon, lerp } from './geometry';
 import { eyeOpening } from './head';
 import { sculptToPlane } from './lid';
-import { SHROOMS, SPORES } from './growths';
-import { isBelonging } from './hideout';
-import { CHEEK, CHINS, type Fold } from './pouch';
+import { BOILS, SHROOMS, SPORES } from './growths';
+import { isBelonging, SCULPT } from './hideout';
+import { CHEEK, CHINS, MAW, type Fold } from './pouch';
 import { generateRares } from './rares';
 import { between, createRng, intBetween } from './rng';
 import type { Item, Kind, Point } from './types';
@@ -29,6 +29,11 @@ const TUCKED: { fold: Fold | 'lid'; contents: Contents }[] = [
     ],
     stone: [[-0.25, 0, 11], [0.26, 0, 12], [-0.14, -0.04, 11], [0.15, -0.03, 11], [0.01, 0.12, 10]],
     bell: [[0, 0, 34]],
+  } },
+  { fold: MAW, contents: {
+    sebum: [[-0.17, 0.02, 10], [0.17, -0.02, 10], [-0.1, -0.1, 11], [0.09, -0.11, 11], [-0.09, 0.1, 10], [0.1, 0.1, 10], [0, -0.13, 9]],
+    stone: [[0, 0.13, 8], [-0.16, -0.05, 8], [0.16, 0.06, 8]],
+    duck: [[0, 0, 26]],
   } },
   { fold: 'lid', contents: {
     sebum: [
@@ -167,12 +172,14 @@ export function generateItems(c: Character, seed: number, finds = true): Item[] 
     (p) => add('dust', p, between(rng, 15, 25)),
   );
   // --- Eyes ----------------------------------------------------------------
-  const reach = c.eyeReach ?? 1;
+  // Eyes of very different sizes each have their own reach
+  const reachOf = (index: number) => (c.sculpture && !c.eyeReach ? (c.sculpture.eyes[index].r * SCULPT.scale * 0.95) / 55 : (c.eyeReach ?? 1));
   const crusts = amount('crust');
   for (let i = 0; i < crusts; i++) {
     const index = i % c.eyes.length;
     const eye = c.eyes[index];
     const inner = eye.x < 500 ? 1 : -1;
+    const reach = reachOf(index);
     // They gather at the inner corner; the rest cling along the lashes of both lids.
     const corner = rng() < 0.3;
     const x = eye.x + (corner ? inner * reach * between(rng, 44, 54) : reach * between(rng, -46, 46));
@@ -186,6 +193,7 @@ export function generateItems(c: Character, seed: number, finds = true): Item[] 
     grimes,
     () => {
       const eye = c.eyes[side % c.eyes.length];
+      const reach = reachOf(side % c.eyes.length);
       const a = rng() * Math.PI * 2;
       const d = between(rng, 0.45, 1);
       return { x: eye.x + Math.cos(a) * d * 60 * reach, y: eye.y + Math.sin(a) * d * 50 * reach };
@@ -224,6 +232,8 @@ export function generateItems(c: Character, seed: number, finds = true): Item[] 
 
   for (const p of SPORES.slice(0, c.amounts.spore[1])) add('spore', { x: p.x + between(rng, -2, 2), y: p.y + between(rng, -2, 2) }, between(rng, 6.8, 9.2));
   for (const { x, y, r } of SHROOMS.slice(0, c.amounts.shroom[1])) add('shroom', { x, y }, r * between(rng, 0.92, 1.1));
+
+  for (const { x, y, r } of BOILS.slice(0, c.amounts.boil[1])) add('boil', { x, y }, r * between(rng, 0.94, 1.08));
 
   return finds ? [...items, ...generateRares(c, seed, items)] : items;
 }

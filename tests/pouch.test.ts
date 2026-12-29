@@ -3,7 +3,7 @@ import { characterById } from '../src/character';
 import { depthAt, setDepth, type DepthMap } from '../src/depth';
 import { Game } from '../src/game';
 import { headZ, pickFace } from '../src/head';
-import { CHEEK, CHINS, Pouch, shutFold, type FoldState } from '../src/pouch';
+import { CHEEK, CHINS, MAW, Maw, Pouch, shutFold, type FoldState } from '../src/pouch';
 import { isTucked } from '../src/hideout';
 import { surfaceNets } from '../src/scene/sculpt/bake';
 import { toolById } from '../src/tools';
@@ -24,9 +24,10 @@ function drag(pouch: Pouch, dy: number, x = 0): void {
   }
 }
 
-describe.each([['zib', CHEEK], ['brontes', CHINS]] as const)('the fold of %s', (id, fold) => {
+describe.each([['zib', CHEEK], ['brontes', CHINS], ['triz', MAW]] as const)('the fold of %s', (id, fold) => {
   const client = characterById(id)!;
-  const xs = [-0.5, -0.3, 0, 0.2, 0.41];
+  const { halfX, halfY } = fold.shape;
+  const xs = [-1.2, -0.7, 0, 0.5, 0.97].map((x) => x * halfX);
 
   it('goes back and forth between its space, the sculpture and the plane', () => {
     const p = { x: 0.7, y: -0.3, z: 0.9 };
@@ -68,7 +69,7 @@ describe.each([['zib', CHEEK], ['brontes', CHINS]] as const)('the fold of %s', (
       expect(rub(game)).toBe(client.amounts.sebum[0]);
       const [lump] = tucked;
       expect(game.paint(scraper, lump, { x: lump.x + 5, y: lump.y }, 0.05).problem).toBe('shut');
-      for (const dy of [-0.26, 0.26]) {
+      for (const dy of [-1.15 * halfY, 1.15 * halfY]) {
         drag(pouch, dy);
         run(pouch, 0.5);
         pouch.release(true);
@@ -82,6 +83,36 @@ describe.each([['zib', CHEEK], ['brontes', CHINS]] as const)('the fold of %s', (
       expect(tucked.every((i) => i.hp <= 0)).toBe(true);
       expect(game.damage).toBe(0);
     }
+  });
+});
+
+describe('the mouth on the cheek', () => {
+  it('opens and shuts on its own, and bites every time', () => {
+    const maw = new Maw(MAW);
+    let bites = 0;
+    let opened = 0;
+    maw.onBite = () => bites++;
+    let was = false;
+    for (let t = 0; t < 20; t += 1 / 60) {
+      maw.update(1 / 60);
+      if (maw.isOpen && !was) opened++;
+      was = maw.isOpen;
+    }
+    expect(bites).toBeGreaterThanOrEqual(4);
+    expect(opened).toBeGreaterThanOrEqual(3);
+  });
+
+  it('cannot bite while something holds it open', () => {
+    const maw = new Maw(MAW);
+    let bites = 0;
+    maw.onBite = () => bites++;
+    maw.clamps.lower = 1;
+    run(maw, 15);
+    expect(bites).toBe(0);
+    expect(maw.state.lower).toBeGreaterThan(0.8);
+    maw.unclamp('lower');
+    run(maw, 6);
+    expect(bites).toBeGreaterThan(0);
   });
 });
 
