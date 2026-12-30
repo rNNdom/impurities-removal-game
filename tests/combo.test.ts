@@ -39,10 +39,7 @@ describe('a run', () => {
       pullLikeAPerson(game, 'tweezers', find(kind));
       expect(game.combo.count, kind).toBe(++expected);
     }
-    // Opening is only the preparation
     const pimple = find('pimple');
-    pullLikeAPerson(game, 'needle', pimple);
-    expect(game.combo.count).toBe(expected);
     pullLikeAPerson(game, 'fingers', pimple);
     expect(game.combo.count).toBe(++expected);
     expect(states.map((s) => s.count)).toEqual(Array.from({ length: expected }, (_, i) => i + 1));
@@ -114,16 +111,16 @@ describe('a run', () => {
   });
 
   it('is broken by hurting the skin or snapping a hair, and that same grip no longer counts', () => {
-    const cases: [ToolId, Kind][] = [['fingers', 'blackhead'], ['extractor', 'blackhead'], ['vacuum', 'blackhead'], ['needle', 'pimple'], ['tweezers', 'brow']];
+    const cases: [ToolId, Kind][] = [['fingers', 'blackhead'], ['extractor', 'blackhead'], ['vacuum', 'blackhead'], ['extractor', 'pimple'], ['tweezers', 'brow']];
     for (const [tool, kind] of cases) {
-      const [good, bad] = [find('nose'), find(kind, (i) => tool === 'needle' || alone(tool)(i))];
+      const [good, bad] = [find('nose'), find(kind, (i) => kind === 'pimple' || alone(tool)(i))];
       pullLikeAPerson(game, 'tweezers', good);
       expect(game.combo.count).toBe(1);
       const grip = new Grip(game, toolById(tool), bad);
       while (!['hurt', 'snapped'].includes(grip.step(1.15, DT)));
       expect(game.combo.count, tool).toBe(0);
-      for (let i = 0; i < 600 && bad.hp > 0 && !bad.open; i++) grip.step((grip.band[0] + grip.band[1]) / 2, DT);
-      expect(bad.hp <= 0 || bad.open).toBe(true);
+      for (let i = 0; i < 600 && bad.hp > 0; i++) grip.step((grip.band[0] + grip.band[1]) / 2, DT);
+      expect(bad.hp).toBeLessThanOrEqual(0);
       expect(game.combo).toMatchObject({ count: 0, best: 1 });
     }
   });

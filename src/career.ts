@@ -1,7 +1,7 @@
 import { characterById, type Character } from './character';
 import { clientById, CLIENTS } from './clients';
 import { collectionView, collectItems } from './collection';
-import type { Client, ClientId, Collection, HubView, JarView, Profile, Receipt, UpgradeId } from './contracts';
+import type { Client, ClientId, Collection, HubView, JarView, Profile, Receipt, ShopItem, UpgradeId } from './contracts';
 import { decorate, decorCards } from './decor';
 import { articlesFor, bountyOf, buy, clientsBefore, hasArrived, itemState, missingTools, payFor, recordVisit, SHOP } from './economy';
 import { Game } from './game';
@@ -179,9 +179,16 @@ export function hubView({ profile, game, unsaved, visitUnsaved }: Career, portra
       return {
         id, name, description, price, state,
         kind: item.upgrades.length ? 'upgrade' as const : 'tool' as const,
-        lockedBy: state === 'locked' ? `Antes: ${articlesFor(item.requires).join(' y ')}` : undefined,
+        lockedBy: state === 'locked' ? `Antes: ${lockedBy(profile, item).join(' y ')}` : undefined,
         icon: item.tools.at(-1) ?? item.requires[0],
       };
     }),
   };
+}
+
+/** What still has to be bought before an article: its tools, and the upgrade it builds on. */
+function lockedBy(profile: Profile, item: ShopItem): string[] {
+  const tools = articlesFor(item.requires.filter((t) => !profile.tools.includes(t)));
+  const after = item.after && !profile.upgrades.includes(item.after) ? SHOP.find((i) => i.upgrades.includes(item.after!))?.name : undefined;
+  return after ? [...tools, after] : tools;
 }

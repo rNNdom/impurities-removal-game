@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { Vector } from '../hideout';
-import { LIPS, type Fold, type Lip, type Pouch } from '../pouch';
+import { LIPS, Pouches, type Fold, type Lip, type Pouch } from '../pouch';
 import type { Item, Point } from '../types';
-import { HideoutView, Holder, sculptToWorld, worldToSculpt, type Piece } from './hideout-view';
+import { HideoutView, Holder, sculptToWorld, worldToSculpt, type HideoutScene, type Piece } from './hideout-view';
 import { shapeFold } from './sculpt/fold';
 import type { SkinUniforms } from './skin';
 
@@ -11,7 +11,8 @@ export class PouchView extends HideoutView {
   protected readonly level: number;
   private readonly holders: Record<Lip, Holder>;
 
-  constructor(private readonly pouch: Pouch, items: Item[], skin: THREE.Mesh, own: Partial<Record<Item['kind'], THREE.Mesh>> = {}) {
+  /** `slot` is the one it has among the folds of the skin. */
+  constructor(private readonly pouch: Pouch, items: Item[], skin: THREE.Mesh, own: Partial<Record<Item['kind'], THREE.Mesh>> = {}, private readonly slot = 0) {
     super(pouch, items, skin, own);
     const { inside, rest: [least, most] } = this.fold.shape;
     this.level = inside;
@@ -81,8 +82,92 @@ export class PouchView extends HideoutView {
 
   dress(uniforms: SkinUniforms): void {
     const { state } = this.pouch;
-    uniforms.uFold.value.set(state.upper, state.lower, state.upperAt, state.lowerAt);
-    uniforms.uSway.value.set(state.sway.x, state.sway.y, state.sway.z);
-    shapeFold(uniforms, this.fold);
+    uniforms.uFold.value[this.slot].set(state.upper, state.lower, state.upperAt, state.lowerAt);
+    uniforms.uSway.value[this.slot].set(state.sway.x, state.sway.y, state.sway.z);
+    shapeFold(uniforms, this.fold, this.slot);
+  }
+}
+
+/** Several folds of one face, each shown by a view of its own and worked as one. Parts are named `n:lip`. */
+export class FoldsView implements HideoutScene {
+  readonly root = new THREE.Group();
+  private readonly views: PouchView[];
+
+  constructor(readonly hideout: Pouches, items: Item[], skin: THREE.Mesh, own: Partial<Record<Item['kind'], THREE.Mesh>> = {}) {
+    this.views = hideout.pouches.map((pouch, i) => {
+      const mine = items.filter((item) => hideout.owner(item) === i);
+      const theirs = Object.fromEntries(Object.entries(own).filter(([kind]) => mine.some((item) => item.kind === kind)));
+      const view = new PouchView(pouch, mine, skin, theirs, i);
+      this.root.add(view.root);
+      return view;
+    });
+  }
+
+  private shift(index: number, q: Point): Point {
+    return { x: q.x + index * Pouches.SHIFT, y: q.y };
+  }
+
+  /** How much of everything inside is out, all of them together. */
+  get clean(): number {
+    return this.views.reduce((sum, v) => sum + v.clean, 0) / this.views.length;
+  }
+
+  /** The one under the ray that is nearest, or the one in hand when there is none. */
+  locate(ray: THREE.Ray, pieces: boolean): Point | null {
+    let best: { index: number; q: Point; distance: number } | null = null;
+    this.views.forEach((view, index) => {
+      const q = view.locate(ray, pieces);
+      if (!q || !view.hideout.over(q)) return;
+      const distance = view.touch(q).distanceTo(ray.origin);
+      if (!best || distance < best.distance) best = { index, q, distance };
+    });
+    const found = best as { index: number; q: Point } | null;
+    if (found) return this.shift(found.index, found.q);
+    const { current } = this.hideout;
+    const q = this.views[current].locate(ray, pieces);
+    return q && this.shift(current, q);
+  }
+
+  spot(item: Item): THREE.Vector3 | null {
+    for (const view of this.views) {
+      const at = view.spot(item);
+      if (at) return at;
+    }
+    return null;
+  }
+  pull(item: Item | null, by?: THREE.Vector3): void {
+    for (const view of this.views) view.pull(item, by);
+  }
+  take(item: Item): THREE.Mesh | null {
+    for (const view of this.views) {
+      const mesh = view.take(item);
+      if (mesh) return mesh;
+    }
+    return null;
+  }
+  update(dt: number, camera: THREE.Vector3, clamping: boolean): void {
+    for (const view of this.views) view.update(dt, camera, clamping);
+  }
+  dispose(): void {
+    for (const view of this.views) view.dispose();
+    this.root.removeFromParent();
+  }
+  touch(q: Point): THREE.Vector3 {
+    const [index, local] = this.hideout.split(q);
+    return this.views[index].touch(local);
+  }
+  grip(): { tip: THREE.Vector3; along: THREE.Vector3 }[] {
+    return this.views[this.hideout.current].grip();
+  }
+  bite(part: string): void {
+    const [index, lip] = part.split(':');
+    this.views[Number(index)]?.bite(lip as Lip);
+  }
+  dress(uniforms: SkinUniforms): void {
+    for (const view of this.views) view.dress(uniforms);
+  }
+  /** Out of the fold something is in, or of the one in hand. */
+  outwards(item?: Item): THREE.Vector3 {
+    return this.views[item ? this.hideout.owner(item) : this.hideout.current].outwards();
   }
 }

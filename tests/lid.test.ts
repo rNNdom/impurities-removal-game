@@ -4,7 +4,7 @@ import { Game } from '../src/game';
 import { isTucked } from '../src/hideout';
 import { HINGE, Lid, LID_EDGE, overLid, planeToSculpt, sculptToPlane, turnLid } from '../src/lid';
 import { toolById } from '../src/tools';
-import { pullLikeAPerson } from './helpers';
+import { pullLikeAPerson, rub } from './helpers';
 
 const vlado = characterById('vlado')!;
 const run = (lid: Lid, seconds: number) => {
@@ -79,12 +79,12 @@ describe('the wig', () => {
       expect(tucked.every((i) => overLid(planeToSculpt(i)))).toBe(true);
       expect(game.items.filter((i) => !isTucked(i) && overLid(planeToSculpt(i)))).toEqual([]);
       const [lump] = tucked;
-      expect(game.paint(toolById('scraper'), lump, { x: lump.x + 5, y: lump.y }, 0.05).problem).toBe('shut');
+      expect(game.paint(toolById('gauze'), lump, { x: lump.x + 5, y: lump.y }, 0.05).problem).toBe('shut');
       lift(game.hideout as Lid, 0.6);
       game.hideout!.release(true);
       for (const i of tucked) {
         expect(game.canReach(i)).toBe(true);
-        if (i.kind === 'sebum') for (let k = 0; k < 40 && i.hp > 0; k++) game.paint(toolById('scraper'), { x: i.x - 12, y: i.y }, { x: i.x + 12, y: i.y }, 0.05);
+        if (i.kind === 'sebum') rub(game, 'gauze', i, 400);
         else pullLikeAPerson(game, 'tweezers', i);
       }
       pullLikeAPerson(game, 'tweezers', game.items.find((i) => i.kind === 'monocle')!);

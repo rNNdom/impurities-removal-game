@@ -4,7 +4,7 @@ Ciclo que se busca: **atender, cobrar, mejorar, atender a alguien más difícil*
 
 ## Reglas del juego
 
-- Se parte con Brocha, Gasa, Pinzas, Aguja y Dedos, y 0 monedas.
+- Se parte con Brocha, Gasa, Pinzas y Dedos, y 0 monedas. (Al principio también con Aguja, que abría espinillas y pelos encarnados; ya no existe y desaparece de los perfiles al cargarlos.)
 - Cada visita genera una cara nueva. Se puede atender al mismo cliente cuantas veces se quiera.
 - Pago: 100% de `pay` con 3 estrellas, 80% con 2 y 50% con 1. Propina extra del 20% de `pay` si la piel no se irritó ni una vez.
 - No se atiende a un cliente si falta una herramienta necesaria; la tarjeta dice cuál.
@@ -31,7 +31,7 @@ Ciclo que se busca: **atender, cobrar, mejorar, atender a alguien más difícil*
 | Recortador | `trimmer` | 70 | |
 | Rodillo frío | `roller` | 60 | |
 | Crema | `cream` | 90 | |
-| Extractor | `extractor` | 100 | |
+| Extractor | `extractor`: puntos negros y espinillas | 100 | |
 | Kit de afeitado | `foam`, `razor` | 130 | |
 | Tira de poros | `strip` | 160 | |
 | Aspirador | `vacuum` | 180 | |
@@ -39,10 +39,13 @@ Ciclo que se busca: **atender, cobrar, mejorar, atender a alguien más difícil*
 | Navaja ancha | `razor-wide`: 50% más ancha y se llena a la mitad de velocidad | 220 | Navaja |
 | Tira profunda | `strip-deep`: también saca los profundos | 300 | Tira |
 | Doble boquilla | `vacuum-double`: saca también el punto negro más cercano, si hay otro a poca distancia | 320 | Aspirador |
+| Boquilla ancha | `vacuum-wide`: el aspirador y sus otras boquillas alcanzan un 60% más lejos | 360 | Doble boquilla |
+| Triple boquilla | `vacuum-triple`: saca hasta tres a la vez | 420 | Doble boquilla |
+| Aspirador automático | `vacuum-auto`: regula la succión solo, sin minijuego ni daño | 520 | Doble boquilla |
 
 ## Quién necesita qué
 
-`dust` brocha; `crust` y `grime` gasa; `beard` y `mustache` espuma y navaja; `brow` pinzas; `nose` y `ear` recortador **o** pinzas; `ingrown` aguja y pinzas; `pimple` aguja y dedos; `blackhead` dedos, extractor **o** aspirador; `hydration` crema.
+`dust` brocha; `crust` y `grime` gasa; `beard` y `mustache` espuma y navaja; `brow` pinzas; `nose` y `ear` recortador **o** pinzas; `ingrown` pinzas; `pimple` dedos **o** extractor; `blackhead` dedos, extractor **o** aspirador; `hydration` crema.
 
 ## Frentes de trabajo
 

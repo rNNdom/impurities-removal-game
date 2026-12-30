@@ -143,6 +143,16 @@ export const CHINS = new Fold({
   anchors: { upper: { x: 0.06, y: -0.7, z: 1.12 }, lower: { x: 0.35, y: -2.3, z: 0.9 } },
 });
 
+/** Between the two lowest rolls of flesh over the eye of Brontes. */
+export const BROW = new Fold({
+  place: { x: 0, y: 0.95, z: 0.8 }, roll: 0, turn: 0,
+  middle: 0, halfX: 0.44, halfY: 0.13, ends: 1, reach: 0.08,
+  belly: { x: 0, y: 0.2, z: 0.05, r: 0.4 },
+  lipZ: { upper: 0.1, lower: 0.18 }, inside: 0.02, rest: [-0.2, 0.06],
+  over: { x: 0.56, y: 0.24 },
+  anchors: { upper: { x: 0.1, y: 1.5, z: 0.38 }, lower: { x: 0.78, y: 0.72, z: 0.42 } },
+});
+
 /** A clamp needs this much lip to hold on to. */
 const HOLD = 0.3;
 /** Stretched any further, it hurts. */
@@ -328,3 +338,115 @@ export const MAW = new Fold({
   over: { x: 0.45, y: 0.44 },
   anchors: { upper: { x: 0.28, y: -0.4, z: 0.9 }, lower: { x: 1.14, y: -0.12, z: 0 } },
 });
+
+/**
+ * Several folds on one face, each with its lips and clamps, worked as one hideout. Its space is that of each fold, the
+ * n-th shifted n times SHIFT along x; parts are named `n:lip`.
+ */
+export class Pouches implements Hideout<string> {
+  /** Spaces of the folds side by side, so that a point says which one it is in. */
+  static readonly SHIFT = 10;
+  readonly pouches: Pouch[];
+  /** The last one the hand went for. */
+  private active = 0;
+
+  constructor(folds: Fold[]) {
+    this.pouches = folds.map((fold) => new Pouch(fold));
+  }
+
+  /** Which one a point of the shared space is in, and where in its own. */
+  split(q: Point): [index: number, local: Point] {
+    const index = clamp(Math.round(q.x / Pouches.SHIFT), 0, this.pouches.length - 1);
+    return [index, { x: q.x - index * Pouches.SHIFT, y: q.y }];
+  }
+  private join(index: number, q: Point): Point {
+    return { x: q.x + index * Pouches.SHIFT, y: q.y };
+  }
+
+  /** The last one the hand went for. */
+  get current(): number {
+    return this.active;
+  }
+  private part(index: number, lip: Lip | null): string | null {
+    return lip && `${index}:${lip}`;
+  }
+
+  /** The one whose part of the face a point of the plane is in, or the one it is closest to. */
+  owner(p: Point): number {
+    let best = 0;
+    let nearest = Infinity;
+    this.pouches.forEach(({ fold }, i) => {
+      const q = fold.fromPlane(p);
+      const d = (q.x / fold.shape.over.x) ** 2 + ((q.y + 0.03) / fold.shape.over.y) ** 2;
+      if (d < nearest) [best, nearest] = [i, d];
+    });
+    return best;
+  }
+
+  get held(): string | null {
+    return this.part(this.active, this.pouches[this.active].held);
+  }
+  get free(): number {
+    return this.pouches.reduce((sum, p) => sum + p.free, 0);
+  }
+  get isOpen(): boolean {
+    return this.pouches.some((p) => p.isOpen);
+  }
+  get sore(): Point {
+    return this.pouches[this.active].sore;
+  }
+  readonly fromPlane = (p: Point): Point => {
+    const index = this.owner(p);
+    return this.join(index, this.pouches[index].fromPlane(p));
+  };
+  readonly toPlane = (q: Point): Point => {
+    const [index, local] = this.split(q);
+    return this.pouches[index].toPlane(local);
+  };
+  readonly over = (q: Point): boolean => {
+    const [index, local] = this.split(q);
+    return this.pouches[index].over(local);
+  };
+  clampAt(q: Point): string | null {
+    const [index, local] = this.split(q);
+    return this.part(index, this.pouches[index].clampAt(local));
+  }
+  unclamp(part: string): void {
+    const [index, lip] = part.split(':');
+    this.pouches[Number(index)]?.unclamp(lip as Lip);
+  }
+  press(q: Point): boolean {
+    const [index, local] = this.split(q);
+    this.active = index;
+    return this.pouches[index].press(local);
+  }
+  /** The hand keeps hold of the one it took, wherever it goes. */
+  drag(q: Point): void {
+    const pouch = this.pouches[this.active];
+    pouch.drag(pouch.fromPlane(this.toPlane(q)));
+  }
+  release(withClamp?: boolean): boolean {
+    return this.pouches[this.active].release(withClamp);
+  }
+  reaches(item: Item): boolean {
+    return this.pouches[this.owner(item)].reaches(item);
+  }
+  nudge(x: number, y: number): void {
+    this.pouches[this.active].nudge(x, y);
+  }
+  update(dt: number): void {
+    for (const p of this.pouches) p.update(dt);
+  }
+  set onUnseal(f: () => void) {
+    for (const p of this.pouches) p.onUnseal = f;
+  }
+  get onUnseal(): () => void {
+    return this.pouches[0].onUnseal;
+  }
+  set onOverstretch(f: () => void) {
+    for (const p of this.pouches) p.onOverstretch = f;
+  }
+  get onOverstretch(): () => void {
+    return this.pouches[0].onOverstretch;
+  }
+}

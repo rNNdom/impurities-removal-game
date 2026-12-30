@@ -10,6 +10,8 @@ const HOLES_KEY = 'popina:soft-holes';
 interface Save extends Snapshot {
   version: number;
   character: string;
+  /** Of that character's face. Absent in saves from before there were any, which were all 0. */
+  revision?: number;
   seed: number;
 }
 
@@ -18,6 +20,7 @@ export function saveGame(game: Game): boolean {
   const save: Save = {
     version: GENERATOR_VERSION,
     character: game.character.id,
+    revision: game.character.revision ?? 0,
     seed: game.seed,
     ...game.snapshot(),
   };
@@ -44,6 +47,8 @@ export function loadGame(upgrades?: ReadonlySet<UpgradeId>): Game | null {
     if (![save.hp, save.prep, save.open].every(numbers) || !Number.isFinite(save.damage)) return null;
     if (!Array.isArray(save.sores) || !save.sores.every((s) => numbers([s.x, s.y, s.level]))) return null;
     const character = characterById(save.character);
+    // Saved before that face changed: the same seed no longer gives the same face
+    if ((save.revision ?? 0) !== (character?.revision ?? 0)) return null;
     return character ? new Game(character, save.seed, { ...save, ...readExtras(save) }, upgrades) : null;
   } catch {
     return null;

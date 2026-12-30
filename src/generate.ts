@@ -4,7 +4,7 @@ import { eyeOpening } from './head';
 import { sculptToPlane } from './lid';
 import { BOILS, SHROOMS, SPORES } from './growths';
 import { isBelonging, SCULPT } from './hideout';
-import { CHEEK, CHINS, MAW, type Fold } from './pouch';
+import { BROW, CHEEK, CHINS, MAW, type Fold } from './pouch';
 import { generateRares } from './rares';
 import { between, createRng, intBetween } from './rng';
 import type { Item, Kind, Point } from './types';
@@ -34,6 +34,10 @@ const TUCKED: { fold: Fold | 'lid'; contents: Contents }[] = [
     sebum: [[-0.17, 0.02, 10], [0.17, -0.02, 10], [-0.1, -0.1, 11], [0.09, -0.11, 11], [-0.09, 0.1, 10], [0.1, 0.1, 10], [0, -0.13, 9]],
     stone: [[0, 0.13, 8], [-0.16, -0.05, 8], [0.16, 0.06, 8]],
     duck: [[0, 0, 26]],
+  } },
+  { fold: BROW, contents: {
+    sebum: [[-0.3, -0.02, 12], [-0.19, -0.05, 14], [-0.07, -0.06, 15], [0.06, -0.06, 15], [0.18, -0.05, 14], [0.3, -0.02, 12], [-0.12, 0.04, 12], [0.12, 0.04, 12]],
+    stone: [[-0.25, 0.04, 9], [0, 0.02, 10], [0.24, 0.04, 9]],
   } },
   { fold: 'lid', contents: {
     sebum: [
@@ -220,13 +224,17 @@ export function generateItems(c: Character, seed: number, finds = true): Item[] 
   for (const p of patches) add('hydration', p, 38);
 
   // --- Hidden in a fold, always in the same places give or take ------------
-  if (c.sculpture?.hideout) {
-    const { hideout } = c.sculpture;
+  const tuck = (hideout: Fold | 'lid') => {
     const toPlane = hideout === 'lid' ? sculptToPlane : hideout.toPlane;
     for (const [kind, places] of Object.entries(TUCKED.find((t) => t.fold === hideout)!.contents) as [Kind, number[][]][])
       for (const [x, y, r] of places)
         if (isBelonging({ kind })) add(kind, toPlane({ x, y }), r);
         else add(kind, toPlane({ x: x + between(rng, -0.012, 0.012), y: y + between(rng, -0.008, 0.008) }), r * between(rng, 0.92, 1.12));
+  };
+  // Of several folds, the first is filled here and the rest at the very end: they came later
+  const folds = c.sculpture?.hideout ? [c.sculpture.hideout].flat() : [];
+  if (folds.length) {
+    tuck(folds[0]);
     if (c.amounts.monocle[1]) add('monocle', MONOCLE, MONOCLE.r);
   }
 
@@ -234,8 +242,47 @@ export function generateItems(c: Character, seed: number, finds = true): Item[] 
   for (const { x, y, r } of SHROOMS.slice(0, c.amounts.shroom[1])) add('shroom', { x, y }, r * between(rng, 0.92, 1.1));
 
   for (const { x, y, r } of BOILS.slice(0, c.amounts.boil[1])) add('boil', { x, y }, r * between(rng, 0.94, 1.08));
+  // Rolled after everything else, so that nothing that was there before moves
+  // --- Leftovers of food, on the lips and caught in the corners -------------
+  const { mouth } = c;
+  scatter(
+    amount('food'),
+    () => {
+      const a = rng() * Math.PI * 2;
+      // The corners collect the most
+      const corner = rng() < 0.35;
+      const angle = corner ? (rng() < 0.5 ? 0 : Math.PI) + between(rng, -0.35, 0.35) : a;
+      const k = corner ? between(rng, 0.85, 1.1) : between(rng, 0.6, 1.15);
+      return { x: mouth.x + Math.cos(angle) * mouth.rx * k, y: mouth.y + Math.sin(angle) * mouth.ry * k };
+    },
+    (p) => inPolygon(p, c.face) && !c.offLimits?.(p) && farFrom(p, 14, ['food']),
+    (p) => add('food', p, between(rng, 4.5, 8.5)),
+  );
 
-  return finds ? [...items, ...generateRares(c, seed, items)] : items;
+  // --- Hairs grown back into the creases between rolls of flesh -------------
+  if (c.creases) {
+    const { hairs, lines } = c.creases;
+    let line = 0;
+    scatter(
+      intBetween(rng, ...hairs),
+      () => {
+        line = Math.floor(rng() * lines.length);
+        const x = between(rng, FACE_BOX.x0, FACE_BOX.x1);
+        return { x, y: lines[line](x) + between(rng, -3, 3) };
+      },
+      (p) => isSkin(c, p, 6) && farFrom(p, 30, ['ingrown']) && farFrom(p, 12, ['pimple', 'blackhead']),
+      // Lying along the crease, as if it had curled back into it
+      (p) => {
+        const slope = Math.atan2(lines[line](p.x + 5) - lines[line](p.x - 5), 10);
+        add('ingrown', p, between(rng, 5, 7), slope + (rng() < 0.5 ? 0 : Math.PI) + between(rng, -0.3, 0.3));
+      },
+    );
+  }
+  for (const fold of folds.slice(1)) tuck(fold);
+
+  // Away from the leftovers of food, which came later, so as not to move the finds of visits saved before
+  const others = items.filter((i) => i.kind !== 'food');
+  return finds ? [...items, ...generateRares(c, seed, others).map((rare, k) => ({ ...rare, id: items.length + k }))] : items;
 }
 
 function bounds(points: Point[]) {

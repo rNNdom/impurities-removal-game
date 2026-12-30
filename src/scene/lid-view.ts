@@ -3,8 +3,6 @@ import type { Vector } from '../hideout';
 import { HINGE, LID_EDGE, lidAngles, overLid, turnLid, type Lid } from '../lid';
 import type { Item, Point } from '../types';
 import { HideoutView, Holder, SCALE, sculptToWorld, worldToSculpt, type Piece } from './hideout-view';
-import { shapeFold } from './sculpt/fold';
-import type { SkinUniforms } from './skin';
 import { Strand } from './strand';
 
 /** Strings of grease between the scalp and the wig: where they start, where they are stuck to the lid, and how far they hold. */
@@ -103,7 +101,6 @@ export class LidView extends HideoutView {
     }
   }
 
-  dress(uniforms: SkinUniforms): void {
-    shapeFold(uniforms, null);
-  }
+  /** Nothing of the skin folds: the lid is a piece of its own. */
+  dress(): void {}
 }

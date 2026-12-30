@@ -29,7 +29,7 @@ export interface DecorItem {
 export type Placed = Partial<Record<DecorSlot, DecorId>>;
 
 /** Upgrades change how a tool plays, not just how fast it is. */
-export type UpgradeId = 'vacuum-double' | 'tweezers-firm' | 'strip-deep' | 'razor-wide';
+export type UpgradeId = 'vacuum-double' | 'tweezers-firm' | 'strip-deep' | 'razor-wide' | 'vacuum-wide' | 'vacuum-triple' | 'vacuum-auto';
 
 export type Stars = 1 | 2 | 3;
 
@@ -62,6 +62,8 @@ export interface ShopItem {
   upgrades: UpgradeId[];
   /** Tools that must be owned before buying it. */
   requires: ToolId[];
+  /** An upgrade that must be owned before buying it. */
+  after?: UpgradeId;
 }
 
 export interface Payment {

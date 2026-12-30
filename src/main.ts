@@ -354,6 +354,7 @@ const BELONGINGS = {
 /** What some tools are for when there is something to open. */
 const HIDEOUT_HINTS: Record<string, Partial<Record<ToolId, string>>> = {
   triz: {
+    gauze: 'Limpia ojos y boca. Con la boca de la mejilla sujeta, frota el sebo de dentro hasta despegarlo.',
     fingers: 'Aprietan granos, forúnculos y puntos negros. También abren la boca de la mejilla, si se deja.',
     clamp: 'Muerde un labio de la boca de la mejilla antes que ella a ti: así se queda abierta.',
     tweezers: 'Agarra un pelo, una piedra o algo tragado, y tira hacia la derecha con tensión pareja.',
@@ -363,14 +364,17 @@ const HIDEOUT_HINTS: Record<string, Partial<Record<ToolId, string>>> = {
     tweezers: 'Agarra un hongo y tira hacia la derecha con tensión pareja hasta que salga la raíz.',
   },
   brontes: {
-    fingers: 'Aprietan granos y puntos negros. También abren el pliegue de la papada: arrastra un borde.',
+    gauze: 'Limpia ojos y boca. Con el pliegue abierto, frota el sebo de dentro hasta despegarlo.',
+    fingers: 'Aprietan granos y puntos negros. También abren los pliegues de la papada y de la frente: arrastra un borde.',
     tweezers: 'Agarra un pelo, una piedra o algo olvidado, y tira hacia la derecha con tensión pareja.',
   },
   zib: {
+    gauze: 'Limpia ojos y boca. Con la bolsa abierta, frota el sebo de dentro hasta despegarlo.',
     fingers: 'Aprietan granos y puntos negros. También abren la bolsa: arrastra su borde para mirar dentro.',
     tweezers: 'Agarra una piedra de sebo y tira hacia la derecha con tensión pareja hasta que salga.',
   },
   vlado: {
+    gauze: 'Limpia ojos y boca. Con la peluca levantada, frota el sebo de debajo hasta despegarlo.',
     fingers: 'Aprietan granos y puntos negros. También levantan la peluca: arrástrala hacia arriba.',
     clamp: 'Muerde el borde de la peluca y levántala: se queda abierta. Tócala con los dedos para quitarla.',
     tweezers: 'Agarra un pelo, una piedra o algo olvidado, y tira hacia la derecha con tensión pareja.',
@@ -541,7 +545,7 @@ const popsAt = (p: Point) => tool.id === 'fingers' && game.nearest(p, reach(), (
 
 const pointAtHideout = (screen: Point) => (game.hideout ? stage.pickHideout(screen, false, goesInside()) : null);
 /** Tools for what is tucked away: they aim at what is in the hideout instead of at what covers it. */
-const goesInside = () => tool.id === 'scraper' || tool.id === 'tweezers';
+const goesInside = () => tool.id === 'gauze' || tool.id === 'tweezers';
 
 /** Fingers open the hideout for as long as they hold it, or take a clamp off; a clamp stays where it is left. */
 function takeLip(p: Point): void {
@@ -571,7 +575,7 @@ function letLipGo(): void {
 /** The mouth on the cheek has shut. If a tool was in there, it lets go of everything. */
 function bitten(): void {
   sound.bite();
-  const inside = (grip && isTucked(grip.item)) || (mode === 'paint' && tool.id === 'scraper' && !!cursor && !!pointAtHideout(cursor));
+  const inside = (grip && isTucked(grip.item)) || (mode === 'paint' && tool.id === 'gauze' && !!cursor && !!pointAtHideout(cursor));
   if (!inside) return;
   release();
   game.slip();
@@ -582,9 +586,7 @@ function bitten(): void {
 }
 
 function startGrip(p: Point): void {
-  const item =
-    game.nearest(p, reach(), (kind, i) => tool.kinds.includes(kind) && !(tool.id === 'needle' && i.open)) ??
-    game.nearest(p, reach(), (kind) => tool.kinds.includes(kind));
+  const item = game.nearest(p, reach(), (kind) => tool.kinds.includes(kind));
   if (tool.id === 'vacuum') {
     // Keeps sucking while held, so it can slide from pore to pore
     mode = 'grip';
@@ -593,9 +595,7 @@ function startGrip(p: Point): void {
   }
   if (!item) return explainMiss(p);
   if (!game.canReach(item)) return toast(PROBLEMS.shut);
-  const next = new Grip(game, tool, item);
-  if (next.redundant) return tell(item);
-  grip = next;
+  grip = new Grip(game, tool, item);
   gripSeconds = 0;
   // A mouse can leave the window while pressed; a finger stops at the edge
   pressure = new Pressure(cursor?.x ?? pressedAt.x, byTouch ? canvas.clientWidth - pressedAt.x : undefined);
@@ -635,15 +635,19 @@ function explainMiss(p: Point): void {
 }
 
 const actsOverTime = () => tool.id === 'trimmer' || tool.id === 'fingers';
-/** How loaded the scraper looks. */
-let scraped = 0;
+
+/** The gauze is going through sebum that it can reach: it sounds greasy and the fold quivers. */
+const inGrease = (a: Point, b: Point) =>
+  tool.id === 'gauze' && game.items.some((i) => i.kind === 'sebum' && i.hp > 0 && hitDistance(i, a, b) <= reach() && game.canReach(i));
 
 function paint(p: Point, dt: number): void {
   const travel = distance(last, p);
   const result = game.paint(tool, last, p, dt, reach());
   const { problem, touched } = result;
+  const greasy = travel > 0.5 && inGrease(last, p);
   // Gauze rubs all the same when it is dirty or too fast
-  if (travel > 0.5 && tool.id !== 'fingers' && (!problem || problem === 'grain' || tool.id === 'gauze')) sound.glide(tool.id, travel / Math.max(dt, 0.004));
+  if (travel > 0.5 && tool.id !== 'fingers' && (!problem || problem === 'grain' || tool.id === 'gauze'))
+    sound.glide(greasy ? 'grease' : tool.id, travel / Math.max(dt, 0.004));
   if (!problem || problem === 'grain') stage.stroke(tool.id, last, p, touched, travel);
   if (problem === 'grain' && Math.random() < 0.1) game.hurt(p, 0.4);
   if (problem && problemShown !== problem) {
@@ -661,11 +665,7 @@ function paint(p: Point, dt: number): void {
   if (tool.id === 'cream') {
     stage.soil(game.cream);
   }
-  if (tool.id === 'scraper') {
-    if (touched.length) game.hideout?.nudge(((p.x - last.x) / 250) * 1.6, (-(p.y - last.y) / 250) * 1.6);
-    scraped = Math.min(1, scraped + (touched.length ? travel / 700 : 0));
-    stage.soil(scraped);
-  }
+  if (greasy && touched.length) game.hideout?.nudge(((p.x - last.x) / 250) * 1.6, (-(p.y - last.y) / 250) * 1.6);
   last = p;
 }
 
@@ -679,7 +679,6 @@ function release(): void {
   sound.stopTool();
   sound.strain(null);
   if (tool.id === 'cream') stage.soil(1);
-  if (tool.id === 'scraper') stage.soil((scraped = 0));
 }
 
 canvas.addEventListener('pointerdown', (e) => {
@@ -824,16 +823,6 @@ function updateGrip(dt: number): Gauge | null {
     saveSoon();
     return null;
   }
-  if (event === 'opened') {
-    sound.opened();
-    navigator.vibrate?.(12);
-    stage.pain = 0.6;
-    release();
-    stage.refresh(item);
-    tell(item);
-    saveSoon();
-    return null;
-  }
   if (event === 'snapped') {
     sound.snap();
     release();
@@ -841,6 +830,8 @@ function updateGrip(dt: number): Gauge | null {
     return null;
   }
   if (event === 'hurt') gripMessage = { text: '¡Muy fuerte!', until: clock + 0.9 };
+  if ((event === 'hurt' || event === 'sinking') && item.kind === 'bell') complain(event);
+  if (event !== 'sinking') sinking = false;
   sound.strain(event === 'moving' && !isHair(item.kind) ? item : null, grip.progress);
   if (event === 'moving') saveSoon();
   const { phase, waiting } = grip;
@@ -850,15 +841,10 @@ function updateGrip(dt: number): Gauge | null {
   const pulling = tool.id === 'tweezers';
   let tone: Gauge['tone'] = force < low ? 'low' : force > high ? 'high' : 'good';
   let label = {
-    low: tool.id === 'vacuum' ? 'Succionando…' : pulling ? 'Tira hacia la derecha →' : 'Aprieta hacia la derecha →',
-    good: pulling ? 'Así, está saliendo' : 'Así, mantén',
+    low: tool.id === 'vacuum' ? 'Succionando…' : event === 'sinking' ? '¡Se vuelve a hundir! Tira más →' : pulling ? 'Tira hacia la derecha →' : 'Aprieta hacia la derecha →',
+    good: grip.automatic ? 'Aspirando solo…' : pulling ? 'Así, está saliendo' : 'Así, mantén',
     high: tool.id === 'vacuum' ? '¡Suelta!' : '← ¡Afloja!',
   }[tone];
-  if (tool.id === 'needle' && tone === 'low') label = 'Suave hacia la derecha →';
-  if (grip.stuck && tone !== 'high') {
-    tone = 'stuck';
-    label = examine(item).advice;
-  }
   let band: Gauge['band'] = [low, high];
   if (waiting === 'rest') {
     tone = 'good';
@@ -871,6 +857,34 @@ function updateGrip(dt: number): Gauge | null {
   }
   if (gripMessage && gripMessage.until > clock) label = gripMessage.text;
   return { at: stage.project(item), force, band, progress: grip.progress, parts: phase?.count, label, tone };
+}
+
+/** What is said from the chair when something that fights back is handled badly. Said one at a time. */
+const COMPLAINTS: Record<'hurt' | 'sinking', string[]> = {
+  hurt: [
+    '¡MUUU! ¡Que me arrancas la papada!',
+    '¡Ay, ay! ¡Con cariño, que ese cencerro era de mi abuela!',
+    '¡Oye! ¡Que yo no soy una oveja!',
+    '¡Grrr! Más suave, o te como.',
+  ],
+  sinking: [
+    '¡Se me vuelve a meter! ¡Tira, tira!',
+    '¡No aflojes ahora, que se hunde!',
+    'Uf… lo noto bajando otra vez.',
+    '¡Que vuelve para adentro!',
+  ],
+};
+let sinking = false;
+let complainedAt = -9;
+
+function complain(why: 'hurt' | 'sinking'): void {
+  if (why === 'sinking' && sinking) return;
+  if (why === 'sinking') sinking = true;
+  if (clock - complainedAt < 1.6) return;
+  complainedAt = clock;
+  const lines = COMPLAINTS[why];
+  toast(`${game.character.name}: «${lines[Math.floor(Math.random() * lines.length)]}»`);
+  sound.complain();
 }
 
 /** What the player has for the blackheads a strip leaves behind. */

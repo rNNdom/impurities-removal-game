@@ -93,8 +93,28 @@ export class Holder {
   }
 }
 
+/** What the scene asks of a hideout, whether it is one or several worked as one. */
+export interface HideoutScene {
+  readonly root: THREE.Group;
+  readonly hideout: Hideout;
+  /** 0 as found, 1 rinsed. */
+  readonly clean: number;
+  locate(ray: THREE.Ray, pieces: boolean): Point | null;
+  spot(item: Item): THREE.Vector3 | null;
+  pull(item: Item | null, by?: THREE.Vector3): void;
+  take(item: Item): THREE.Mesh | null;
+  update(dt: number, camera: THREE.Vector3, clamping: boolean): void;
+  dispose(): void;
+  touch(q: Point): THREE.Vector3;
+  grip(): { tip: THREE.Vector3; along: THREE.Vector3 }[];
+  bite(part: string): void;
+  dress(uniforms: SkinUniforms): void;
+  /** Straight out of it, in the scene; of several, out of the one an item is in. */
+  outwards(item?: Item): THREE.Vector3;
+}
+
 /** What a hideout holds and what keeps it open. Each kind says where its space is and how it moves. */
-export abstract class HideoutView {
+export abstract class HideoutView implements HideoutScene {
   readonly root = new THREE.Group();
   protected pieces: Piece[] = [];
   private readonly sebum = new THREE.MeshPhysicalMaterial({ color: '#d7a72f', roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.12 });

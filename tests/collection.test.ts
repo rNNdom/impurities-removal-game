@@ -39,7 +39,8 @@ describe('jars', () => {
     const before = newCollection();
     const { jar } = collectItems(before, game.items, 0);
     expect(before).toEqual(newCollection());
-    const his = JAR_KINDS.filter((k) => !['sebum', 'stone', 'spore', 'shroom', 'boil'].includes(k)); // those take a fold of skin
+    // Those come with a fold of skin, a fungus or a mouth of their own
+    const his = JAR_KINDS.filter((k) => !['sebum', 'stone', 'spore', 'shroom', 'boil', 'food'].includes(k));
     expect(Object.keys(jar).sort()).toEqual([...his].sort());
     expect(JAR_KINDS).not.toContain('hydration');
     for (const kind of his) expect(jar[kind]).toBe(game.tally(kind).total - (kind === 'pimple' ? 1 : 0));

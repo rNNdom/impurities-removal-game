@@ -6,7 +6,7 @@ import { isDeep, isHair, type Game } from '../game';
 import { clamp, lerp } from '../geometry';
 import { isBelonging } from '../hideout';
 import { Lid } from '../lid';
-import { Pouch } from '../pouch';
+import { Pouch, Pouches } from '../pouch';
 import { closeUpYaw, halfWidth, headNormal, headZ, isEyeItem, itemNormal, itemPosition, ORIGIN, pickFace, surfaceNormal, surfaceZ, toWorld, UNIT } from '../head';
 import { reducedMotion } from '../motion';
 import { phaseOf } from '../rares';
@@ -21,9 +21,10 @@ import { timed } from '../timing';
 import { SkinLayers } from './layers';
 import { createFind, createTrophy, pullLength, type FindLook, type FindModel, type Trophy } from './finds';
 import { Growths } from './growths';
-import type { HideoutView } from './hideout-view';
+import type { HideoutScene } from './hideout-view';
 import { LidView } from './lid-view';
-import { PouchView } from './pouch-view';
+import { FoldsView, PouchView } from './pouch-view';
+import { clearFolds } from './sculpt/fold';
 import { sculptureOf, type Sculpture } from './sculpt';
 import { createFoldingShadow, createSculptMaterial, createSkinMaterial, dressSkin, TOOL_DENTS, type SkinUniforms } from './skin';
 import { extrusionShape, hairShape, noise, Strand } from './strand';
@@ -141,7 +142,37 @@ const STRIP_TURN_SECONDS = 0.45;
 const FIND_SHOW_SECONDS = 2.3;
 const random = (min: number, max: number) => min + Math.random() * (max - min);
 const Y = new THREE.Vector3(0, 1, 0);
-const GRIP_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>(['needle', 'tweezers', 'fingers', 'extractor', 'vacuum']);
+/** Leftovers of food: how many bits, of what shape, how big for their item and in which colours. */
+const FOOD: { bits: [number, number]; shape: [number, number, number]; size: number; colors: string[] }[] = [
+  { bits: [3, 5], shape: [1, 0.85, 0.7], size: 0.75, colors: ['#d8a65a', '#c08a40', '#e6c07a'] }, // crumbs
+  { bits: [2, 4], shape: [1.9, 0.62, 0.6], size: 0.7, colors: ['#f2ecd6', '#e8dfc2'] }, // rice
+  { bits: [2, 3], shape: [1.2, 0.9, 0.14], size: 0.9, colors: ['#4e8a2c', '#3c7022'] }, // herbs
+  { bits: [1, 2], shape: [1.1, 0.8, 0.35], size: 1, colors: ['#c2432b', '#a8331f'] }, // tomato
+  { bits: [3, 6], shape: [1.3, 0.75, 0.5], size: 0.45, colors: ['#3a2a1a', '#4c3824'] }, // seeds
+];
+/** How much bigger nasty pimples are drawn than they are. */
+const NASTY_SIZE = 1.35;
+
+/** Dome of pus on top of a pimple, facing +Z. Nasty ones bulge taller and rounder. */
+function pimpleHead(nasty: boolean): THREE.BufferGeometry {
+  const [radius, rows, height] = nasty ? [0.72, 12, 0.62] : [0.56, 6, 0.34];
+  return new THREE.SphereGeometry(radius, nasty ? 28 : 20, rows, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2).scale(1, 1, height);
+}
+
+/** What sits on top of the dome: a dot, or a ragged scab. */
+function scab(nasty: boolean): THREE.BufferGeometry {
+  const g = new THREE.CircleGeometry(nasty ? 0.17 : 0.1, 14);
+  if (!nasty) return g;
+  const p = g.getAttribute('position');
+  for (let i = 1; i < p.count; i++) {
+    const a = Math.atan2(p.getY(i), p.getX(i));
+    const s = 0.75 + 0.35 * Math.abs(Math.sin(a * 3.5 + 1));
+    p.setXY(i, p.getX(i) * s, p.getY(i) * s);
+  }
+  return g;
+}
+
+const GRIP_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>(['tweezers', 'fingers', 'extractor', 'vacuum']);
 
 export class Stage {
   private readonly renderer: THREE.WebGLRenderer;
@@ -154,7 +185,7 @@ export class Stage {
   /** The same skin for faces that are sculptures. */
   private readonly foldingSkin = createSkinMaterial(this.layers, this.uniforms);
   private readonly foldingShadow = createFoldingShadow(this.uniforms);
-  private hideout: HideoutView | null = null;
+  private hideout: HideoutScene | null = null;
   private growths: Growths | null = null;
   /** Shows blisters instead of holes. Takes effect on the next load. */
   softHoles = false;
@@ -374,7 +405,7 @@ export class Stage {
     this.body = [...head, bust];
   }
 
-  private createHideout({ hideout, items, character }: Game): HideoutView | null {
+  private createHideout({ hideout, items, character }: Game): HideoutScene | null {
     const sculpture = sculptureOf(character);
     if (!sculpture) return null;
     const metal = createSculptMaterial();
@@ -385,6 +416,7 @@ export class Stage {
       mesh.position.copy(piece.at);
       return [[kind, mesh]];
     }));
+    if (hideout instanceof Pouches) return new FoldsView(hideout, items, this.faceMesh, own);
     if (hideout instanceof Pouch) return new PouchView(hideout, items, this.faceMesh, own);
     if (!(hideout instanceof Lid) || !this.wig) return null;
     const view = new LidView(hideout, items, this.faceMesh, this.wig, own);
@@ -482,7 +514,8 @@ export class Stage {
     this.irritationStale = false;
     layers.clear('irritation');
     for (const i of game.items)
-      if (i.hp > 0 && (isPimple(i.kind) || i.kind === 'ingrown')) layers.splat('irritation', i, i.r * (i.rare ? 2 : i.kind === 'boil' ? 1.9 : 2.5), 0.75, 0.3);
+      if (i.hp > 0 && (isPimple(i.kind) || i.kind === 'ingrown'))
+        layers.splat('irritation', i, i.r * (i.rare ? 2 : i.kind === 'boil' ? 1.9 : this.nasty(i) ? 3.6 : 2.5), this.nasty(i) ? 1 : 0.75, 0.3);
     for (const s of game.sores) layers.splat('irritation', s, 22, s.level, 0.25);
     for (const m of this.marks) layers.splat('irritation', m, m.radius, 0.6 * (1 - m.age / m.life), 0.2);
   }
@@ -508,13 +541,16 @@ export class Stage {
     const count = (kind: Item['kind']) => items.filter((i) => i.kind === kind && i.hp > 0).length;
     const [blackheads, pimples] = [count('blackhead'), count('pimple') + count('boil')];
     const { head } = this;
+    const nasty = !!this.game.character.nastyPimples;
+    // Ripe ones stand taller, glisten and turn yellower; their dot is a dark scab
+    const pus = nasty ? this.goo ? this.goo[0].clone().lerp(new THREE.Color('#c2c636'), 0.6) : new THREE.Color('#d8ae2c') : (this.goo?.[1] ?? '#f2d894');
     // Unit-sized parts facing +Z, scaled to each pore
     this.pores = {
       rim: new Batch(head, new THREE.TorusGeometry(0.98, 0.17, 5, 18).scale(1, 1, 0.4), new THREE.MeshStandardMaterial({ color: this.game.character.palette.pore, roughness: 0.55 }), blackheads),
       hole: new Batch(head, new THREE.CircleGeometry(0.98, 18).translate(0, 0, 0.1), new THREE.MeshStandardMaterial({ color: '#4a2416', roughness: 0.9 }), blackheads),
       cap: new Batch(head, createClogGeometry(), createClogMaterial(this.uniforms.uNoise.value), blackheads),
-      head: new Batch(head, new THREE.SphereGeometry(0.56, 20, 6, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2).scale(1, 1, 0.34), new THREE.MeshPhysicalMaterial({ color: this.goo?.[1] ?? '#f2d894', roughness: 0.3, clearcoat: 0.8 }), pimples),
-      dot: new Batch(head, new THREE.CircleGeometry(0.1, 14), new THREE.MeshStandardMaterial({ color: this.goo?.[0] ?? '#a8743a', roughness: 0.4 }), pimples),
+      head: new Batch(head, pimpleHead(nasty), new THREE.MeshPhysicalMaterial({ color: pus, roughness: nasty ? 0.16 : 0.3, clearcoat: nasty ? 1 : 0.8 }), pimples),
+      dot: new Batch(head, scab(nasty), new THREE.MeshStandardMaterial({ color: nasty ? '#5e3c14' : (this.goo?.[0] ?? '#a8743a'), roughness: nasty ? 0.85 : 0.4 }), pimples),
     };
     // Finds first: the blackheads around them rest on their bump
     for (const item of [...items].sort((a, b) => Number(!!b.rare) - Number(!!a.rare)))
@@ -526,7 +562,7 @@ export class Stage {
     const normal = v3(itemNormal(c, item));
     const lesion: Lesion = {
       item, normal, base: v3(itemPosition(c, item)), rotation: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal),
-      parts: {}, bump: [], bumpHeight: 0, reach: item.r * UNIT * 1.25, riders: [], raised: 0, strand: null, closing: -1,
+      parts: {}, bump: [], bumpHeight: 0, reach: item.r * UNIT * 1.25 * (this.nasty(item) ? NASTY_SIZE : 1), riders: [], raised: 0, strand: null, closing: -1,
     };
     const parts: PorePart[] = item.rare ? [] : item.kind === 'blackhead' ? ['rim', 'hole', 'cap'] : isPimple(item.kind) ? ['head', 'dot'] : [];
     // Same speck for all, but turned, stretched and tinted differently on each pore
@@ -544,6 +580,11 @@ export class Stage {
     this.lesions.set(item.id, lesion);
     if (item.rare) this.createFind(item, lesion);
     this.poseLesion(lesion, 0);
+  }
+
+  /** An ordinary pimple of someone whose pimples are worse than anybody's. */
+  private nasty(item: Item): boolean {
+    return item.kind === 'pimple' && !item.rare && !!this.game.character.nastyPimples;
   }
 
   private findBump(base: THREE.Vector3, item: Item, radius: number): Lesion['bump'] {
@@ -603,7 +644,7 @@ export class Stage {
     }
     const { item, normal, base } = l;
     const out = 1 - item.hp;
-    const r = item.r * UNIT;
+    const r = item.r * UNIT * (this.nasty(item) ? NASTY_SIZE : 1);
     let height = isPimple(item.kind) ? r * 1.05 * (1 - out * 0.85) : item.kind === 'ingrown' ? r * 0.55 : 0;
     if (l.closing >= 0) height *= Math.max(0, 1 - l.closing * 3);
     this.setBump(l, height);
@@ -631,7 +672,9 @@ export class Stage {
       }
     } else if (isPimple(item.kind)) {
       place('head', l.closing < 0 ? r * (1 - out) : 0);
-      place('dot', item.open || l.closing >= 0 ? r * shut : 0, l.closing < 0 ? r * (0.2 * (1 - out) + 0.03) : r * 0.08);
+      // A nasty one shows its scab from the start, on top of the dome
+      const top = this.nasty(item) ? 0.45 : 0.2;
+      place('dot', out > 0 || l.closing >= 0 || this.nasty(item) ? r * shut : 0, l.closing < 0 ? r * (top * (1 - out) + 0.03) : r * 0.08);
       if (out > 0 && l.closing < 0) {
         l.strand ??= this.addStrand(0.2);
         l.strand.update(extrusionShape({
@@ -656,8 +699,8 @@ export class Stage {
       l.strand.update(hairShape(root, tip, slack, r * 0.12, '#1c100c', out > 0.9));
       return;
     }
-    // Curled under the skin; the needle unhooks the free end until it stands up.
-    const free = item.open ? 1 : grip?.tool === 'needle' ? grip.progress * 0.8 : 0;
+    // Curled under the skin; once pulled at, the free end stands up.
+    const free = Math.min(1, out * 2);
     const visible = 1 + out * 0.8;
     l.strand.update((t, position, color) => {
       const a = 0.4 + t * 4.4 * (1 - free * 0.35);
@@ -716,7 +759,7 @@ export class Stage {
     const mound = l?.bumpHeight ?? 0;
     model.pose({
       ...phase, normal, rotation, tip: tip ?? (grip && l ? this.gripTip : null), gone,
-      open: item.open, opening: grip?.tool === 'needle' ? grip.progress : 0,
+      open: item.open, opening: 0,
       root: base.clone().addScaledVector(normal, lift + mound + (l?.raised ?? 0)),
       force: grip?.force ?? 0, straight: grip?.tool === 'vacuum',
       shut: !l || l.closing < 0 ? 1 : Math.max(0, 1 - l.closing / 2.6),
@@ -884,12 +927,15 @@ export class Stage {
     return { parent: upper ? eye.upper : eye.lower, position, rotation };
   }
 
-  /** Crusts and grime are fixed to the lid they sit on, so they move when the eye blinks. */
+  /**
+   * Small lumps of dirt: crusts and grime are fixed to the lid they sit on, so they move when the eye blinks, and
+   * leftovers of food sit on the lips.
+   */
   private buildEyes(): void {
     for (const batch of this.eyeBatches) this.retireBatch(batch);
     this.eyeBatches = [];
     this.eyeSlots.clear();
-    const items = this.game.items.filter((i) => isEyeItem(i) && !i.rare);
+    const items = this.game.items.filter((i) => (isEyeItem(i) || i.kind === 'food') && !i.rare);
     const batches = new Map<THREE.Object3D, Batch>();
     const batchFor = (parent: THREE.Object3D) => {
       let batch = batches.get(parent);
@@ -910,6 +956,11 @@ export class Stage {
     };
 
     for (const item of items) {
+      if (item.kind === 'food') {
+        this.eyeSlots.set(item.id, this.foodSlots(item, batchFor(this.head)));
+        this.poseEyeItem(item);
+        continue;
+      }
       const crust = item.kind === 'crust';
       const slots: NonNullable<ReturnType<typeof this.eyeSlots.get>> = [];
       for (let k = 0; k < (crust ? 4 : 8); k++) {
@@ -925,6 +976,26 @@ export class Stage {
       this.eyeSlots.set(item.id, slots);
       this.poseEyeItem(item);
     }
+  }
+
+  /** A few bits of one meal or another: crumbs, rice, herbs, a seed, a bit of tomato. */
+  private foodSlots(item: Item, batch: Batch): NonNullable<ReturnType<typeof this.eyeSlots.get>> {
+    const c = this.game.character;
+    const kind = FOOD[Math.floor(noise(item.seed, 70) * FOOD.length)];
+    const count = kind.bits[0] + Math.floor(noise(item.seed, 71) * (kind.bits[1] - kind.bits[0] + 1));
+    return Array.from({ length: count }, (_, k) => {
+      const a = noise(item.seed, k + 72) * Math.PI * 2;
+      const d = k === 0 ? 0 : item.r * (0.5 + noise(item.seed, k + 80) * 0.6);
+      const [x, y] = [item.x + Math.cos(a) * d, item.y + Math.sin(a) * d];
+      const normal = v3(surfaceNormal(c, x, y));
+      const rotation = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal)
+        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), a + noise(item.seed, k + 88) * 2));
+      const size = item.r * UNIT * kind.size * (k ? 0.55 + noise(item.seed, k + 96) * 0.4 : 1);
+      const [sx, sy, sz] = kind.shape;
+      const position = v3(toWorld(x, y, surfaceZ(c, x, y))).addScaledVector(normal, size * sz * 0.6);
+      const color = new THREE.Color(kind.colors[k % kind.colors.length]).offsetHSL(0, 0, (noise(item.seed, k + 104) - 0.5) * 0.12);
+      return { batch, index: batch.add(color), position, rotation, scale: new THREE.Vector3(size * sx, size * sy, size * sz) };
+    });
   }
 
   private poseEyeItem(item: Item): void {
@@ -1006,7 +1077,7 @@ export class Stage {
     const find = this.finds.get(item.id);
     if (lesion) this.poseLesion(lesion, 0);
     else if (find) this.poseFind(find, 0, null);
-    if (isEyeItem(item)) this.poseEyeItem(item);
+    if (isEyeItem(item) || item.kind === 'food') this.poseEyeItem(item);
   }
 
   cleaned(item: Item, tool: ToolId): void {
@@ -1077,9 +1148,9 @@ export class Stage {
       const size = Math.min(item.r, 14) * UNIT;
       if (mesh) {
         this.head.add(mesh);
-        for (let k = 0; k < 6; k++) this.drop(mesh.position, this.hideout.outwards(), size * random(0.08, 0.2), crumbs[k % 2], item.kind === 'stone');
+        for (let k = 0; k < 6; k++) this.drop(mesh.position, this.hideout.outwards(item), size * random(0.08, 0.2), crumbs[k % 2], item.kind === 'stone');
         this.debris.push({
-          object: mesh, velocity: this.hideout!.outwards().multiplyScalar(2.4).add(new THREE.Vector3(random(-0.4, 0.8), 2.2, 0)),
+          object: mesh, velocity: this.hideout!.outwards(item).multiplyScalar(2.4).add(new THREE.Vector3(random(-0.4, 0.8), 2.2, 0)),
           spin: new THREE.Vector3(random(-6, 6), random(-6, 6), 3), gravity: 7, age: 0, life: 1.3,
           dispose: () => { mesh.removeFromParent(); mesh.geometry.dispose(); },
         });
@@ -1091,6 +1162,10 @@ export class Stage {
       const from = this.hideout.spot(item)!;
       for (let k = 0; k < 10; k++) this.drop(from, new THREE.Vector3(random(-0.4, 0.4), 0.2, 1), item.r * UNIT * random(0.1, 0.28), k % 3 ? '#e2b740' : '#f3d67a');
       this.kick = 0.7;
+    }
+    if (item.kind === 'food') {
+      this.poseEyeItem(item);
+      for (let k = 0; k < 4; k++) this.drop(at, normal, item.r * UNIT * random(0.12, 0.3), FOOD[k % FOOD.length].colors[0], true);
     }
     if (item.kind === 'dust') this.layers.splat('dust', item, item.r * 1.9, -1, 0.75);
     if (item.kind === 'hydration') {
@@ -1357,14 +1432,14 @@ export class Stage {
     const { right, up } = this.frameAt(normal);
     const id = this.toolId;
     const [n, r, u] = ({
-      gauze: [1, 0, -0.05], brush: [0.85, 0.35, -0.5], scraper: [0.8, 0.5, -0.6], clamp: [0.9, 0.3, -0.7], razor: [0.62, 0.05, -0.8], foam: [0.7, 0.4, -0.6],
+      gauze: [1, 0, -0.05], brush: [0.85, 0.35, -0.5], clamp: [0.9, 0.3, -0.7], razor: [0.62, 0.05, -0.8], foam: [0.7, 0.4, -0.6],
       vacuum: [0.95, 0.15, -0.3], roller: [0.6, 0.1, -0.8], fingers: [0.5, 0, -0.85],
     } as Partial<Record<ToolId, number[]>>)[id] ?? [0.55, 0.5, -0.65];
     const direction = normal.clone().multiplyScalar(n).addScaledVector(right, r).addScaledVector(up, u);
     const gap = id === 'foam' ? 0.4 : this.pressed ? 0 : 0.14;
     const covered = id === 'razor' ? 0.05 * size : 0;
     const target = v3(toWorld(p.x, p.y, surfaceZ(c, p.x, p.y))).addScaledVector(normal, gap * size + covered);
-    if (this.hideout && (id === 'scraper' || id === 'tweezers')) {
+    if (this.hideout && (id === 'gauze' || id === 'tweezers')) {
       const { hideout } = this.hideout;
       const inside = hideout.fromPlane(p);
       if (hideout.isOpen && hideout.over(inside)) target.copy(this.hideout.touch(inside));
@@ -1413,7 +1488,7 @@ export class Stage {
     const tucked = this.hideout?.spot(g.item);
     const shroom = this.growths?.stand(g.item);
     const base = lesion?.base ?? tucked ?? shroom?.base ?? v3(itemPosition(c, g.item));
-    const normal = tucked ? this.hideout!.outwards() : shroom ? shroom.axis : lesion?.normal ?? v3(itemNormal(c, g.item));
+    const normal = tucked ? this.hideout!.outwards(g.item) : shroom ? shroom.axis : lesion?.normal ?? v3(itemNormal(c, g.item));
     const { right, up } = this.frameAt(normal);
     const f = Math.min(1.15, g.force);
     const r = g.item.r * UNIT;
@@ -1455,12 +1530,6 @@ export class Stage {
       direction = normal.clone().addScaledVector(up, -0.28).addScaledVector(right, 0.12);
       dents[2].set(base.x, base.y, base.z, 0.16 * size);
       centre.target = 0.2 * f * size;
-    } else if (g.tool === 'needle') {
-      const lift = g.progress * r * (g.item.kind === 'ingrown' ? 1.4 : 0.15);
-      position.addScaledVector(normal, r * 0.7 + lift).add(shake);
-      direction = normal.clone().multiplyScalar(0.42 + g.progress * 0.3).addScaledVector(right, 0.75).addScaledVector(up, -0.45);
-      dents[2].set(base.x, base.y, base.z, r * 1.2);
-      centre.target = r * f * (g.item.kind === 'ingrown' ? 0.8 : -0.4);
     } else if (shroom) {
       // It stretches out of the skin, which holds on to the root until the last moment
       const pull = this.pullDirection({ normal }, g).addScaledVector(normal, 1.4).normalize();
@@ -1945,6 +2014,7 @@ export class Stage {
 
   /** What the skin has to know of the hideout. */
   private followFold(): void {
+    clearFolds(this.uniforms);
     this.hideout?.dress(this.uniforms);
     this.uniforms.uClean.value = this.hideout?.clean ?? 0;
   }

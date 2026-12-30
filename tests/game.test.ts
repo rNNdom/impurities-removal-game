@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DON_POPI } from '../src/character';
+import { BRONTES, DON_POPI, ZIB } from '../src/character';
 import type { UpgradeId } from '../src/contracts';
 import { STARTER_TOOLS } from '../src/economy';
 import { anchor, diagnose, Game, Grip, isDeep, suction } from '../src/game';
@@ -61,10 +61,10 @@ describe('routine', () => {
     expect(game.damage).toBe(0);
   });
 
-  it('beard, pimples and ingrown hairs always need more than one tool', () => {
+  it('beard and moustache always need more than one tool', () => {
     for (const tool of TOOLS) {
       const game = new Game(DON_POPI, 3, undefined, undefined, false);
-      const sample = (['beard', 'mustache', 'pimple', 'ingrown'] as const).flatMap((kind) => game.items.filter((i) => i.kind === kind).slice(0, 12));
+      const sample = (['beard', 'mustache'] as const).flatMap((kind) => game.items.filter((i) => i.kind === kind).slice(0, 12));
       for (const item of sample)
         for (let i = 0; i < 60 && item.hp > 0; i++) {
           if (tool.mode === 'paint') paintWell(game, tool.id, item);
@@ -74,7 +74,7 @@ describe('routine', () => {
           }
         }
       const cleaned = new Set(game.items.filter((i) => i.hp <= 0).map((i) => i.kind));
-      for (const kind of ['beard', 'mustache', 'pimple', 'ingrown'] as const)
+      for (const kind of ['beard', 'mustache'] as const)
         expect(cleaned.has(kind), `${tool.id} on ${kind}`).toBe(false);
     }
   });
@@ -87,13 +87,6 @@ describe('grip', () => {
     const { companions } = new Grip(game, toolById('fingers'), item);
     expect(gripWell(game, 'fingers', item)).toBe('out');
     for (const i of [item, ...companions]) expect(i.hp).toBe(0);
-  });
-
-  it('only opens part of the way on a pimple that is still closed', () => {
-    const game = new Game(DON_POPI, 1);
-    const item = find(game, 'pimple');
-    expect(gripWell(game, 'fingers', item)).toBe('timeout');
-    expect(item.hp).toBeGreaterThan(0.6);
   });
 
   it('needs enough force, and hurts with too much', () => {
@@ -135,12 +128,11 @@ describe('grip', () => {
     expect(game.damage).toBe(0);
   });
 
-  it('every pimple can be opened right away and then squeezed', () => {
+  it('every pimple comes out at once, squeezed with the fingers or taken out with the extractor', () => {
     const game = new Game(DON_POPI, 2);
-    for (const item of game.items.filter((i) => i.kind === 'pimple' && !i.rare)) {
-      expect(gripWell(game, 'needle', item)).toBe('opened');
-      expect(gripWell(game, 'fingers', item)).toBe('out');
-    }
+    const pimples = game.items.filter((i) => i.kind === 'pimple' && !i.rare);
+    pimples.forEach((item, k) => expect(gripWell(game, k % 2 ? 'extractor' : 'fingers', item)).toBe('out'));
+    expect(game.damage).toBe(0);
   });
 });
 
@@ -319,6 +311,45 @@ describe('upgrades', () => {
     expect(wide.clog.razor).toBeCloseTo(many / 120);
   });
 
+  it('the wide nozzle reaches further, and so do the other nozzles', () => {
+    const vacuum = toolById('vacuum');
+    const wide = play('vacuum-double', 'vacuum-wide');
+    expect(wide.radiusOf(vacuum)).toBeCloseTo(vacuum.radius * 1.6);
+    expect(play('vacuum-double').radiusOf(vacuum)).toBe(vacuum.radius);
+    const blackheads = wide.items.filter((i) => i.kind === 'blackhead' && !i.rare);
+    const gap = (a: Item, b: Item) => Math.hypot(a.x - b.x, a.y - b.y);
+    const item = blackheads.find((i) => blackheads.some((o) => o !== i && gap(o, i) > 36 && gap(o, i) <= 36 * 1.6) && !blackheads.some((o) => o !== i && gap(o, i) <= 36))!;
+    expect(new Grip(wide, vacuum, item).companions).toHaveLength(1);
+    wide.upgrades = new Set(['vacuum-double']);
+    expect(new Grip(wide, vacuum, item).companions).toEqual([]);
+  });
+
+  it('the triple nozzle takes the two closest blackheads within reach along with the one in hand', () => {
+    const game = play('vacuum-double', 'vacuum-triple');
+    const gap = (a: Item, b: Item) => Math.hypot(a.x - b.x, a.y - b.y);
+    const blackheads = game.items.filter((i) => i.kind === 'blackhead' && !i.rare);
+    for (const item of blackheads) {
+      const near = blackheads.filter((i) => i !== item && gap(i, item) <= 36).sort((a, b) => gap(a, item) - gap(b, item));
+      expect(new Grip(game, toolById('vacuum'), item).companions).toEqual(near.slice(0, 2));
+    }
+    const item = blackheads.find((i) => new Grip(game, toolById('vacuum'), i).companions.length === 2)!;
+    expect(gripWell(game, 'vacuum', item)).toBe('out');
+    expect(game.tally('blackhead').done).toBe(3);
+  });
+
+  it('the automatic vacuum never hurts, however hard or long, and still takes everything out', () => {
+    const game = play('vacuum-double', 'vacuum-auto');
+    for (const item of game.items.filter((i) => i.kind === 'blackhead' && !i.rare).slice(0, 30)) {
+      if (item.hp <= 0) continue;
+      const grip = new Grip(game, toolById('vacuum'), item);
+      expect(grip.automatic).toBe(true);
+      for (let t = 0; t < 4 && item.hp > 0; t += DT) grip.step(1.15, DT);
+      expect(item.hp).toBe(0);
+    }
+    expect(game.damage).toBe(0);
+    expect(new Grip(game, toolById('extractor'), find(game, 'blackhead', (i) => i.hp > 0)).automatic).toBe(false);
+  });
+
   it('work on a restored game and can change halfway', () => {
     const saved = play().snapshot();
     const game = new Game(DON_POPI, 1, saved, new Set<UpgradeId>(['razor-wide']));
@@ -335,6 +366,62 @@ describe('tool labels', () => {
     const firm = labelOf(tweezers, ['razor-wide', 'tweezers-firm']);
     expect(firm).toMatchObject({ name: 'Pinzas firmes', upgraded: true });
     expect(firm.hint).toContain('ya no se corta');
+  });
+
+  it('add up every upgrade of the vacuum, named after the last one', () => {
+    const vacuum = toolById('vacuum');
+    expect(labelOf(vacuum, ['vacuum-double'])).toMatchObject({ name: 'Doble boquilla', upgraded: true });
+    expect(labelOf(vacuum, ['vacuum-double']).hint).toContain('salen dos');
+    const all = labelOf(vacuum, ['vacuum-auto', 'vacuum-double', 'vacuum-triple', 'vacuum-wide']);
+    expect(all.name).toBe('Aspirador automático');
+    for (const words of ['solo', 'más lejos', 'hasta tres']) expect(all.hint).toContain(words);
+  });
+});
+
+describe('the cowbell of Brontes', () => {
+  const bellOf = () => {
+    const game = new Game(BRONTES, 1);
+    return { game, bell: find(game, 'bell'), grip: new Grip(game, toolById('tweezers'), find(game, 'bell')) };
+  };
+
+  it('fights back: the right pull keeps moving', () => {
+    const { grip } = bellOf();
+    const middles = Array.from({ length: 240 }, () => {
+      grip.step(0, DT);
+      const [low, high] = grip.band;
+      return (low + high) / 2;
+    });
+    expect(Math.max(...middles) - Math.min(...middles)).toBeGreaterThan(0.25);
+    expect(grip.band[1] - grip.band[0]).toBeLessThan(0.2);
+  });
+
+  it('slides back in when the pull is not enough, and comes out when it follows the band', () => {
+    const { game, bell, grip } = bellOf();
+    for (let t = 0; t < 1.5; t += DT) grip.step((grip.band[0] + grip.band[1]) / 2, DT);
+    const halfway = bell.hp;
+    expect(halfway).toBeLessThan(1);
+    expect(grip.step(0, DT)).toBe('sinking');
+    for (let t = 0; t < 1; t += DT) grip.step(0, DT);
+    expect(bell.hp).toBeGreaterThan(halfway);
+    expect(gripWell(game, 'tweezers', bell)).toBe('out');
+    expect(game.damage).toBe(0);
+  });
+});
+
+describe('leftovers of food', () => {
+  it('sit around the mouth of those from far away, and come off with the gauze or the tweezers', () => {
+    const game = new Game(ZIB, 4);
+    const food = game.items.filter((i) => i.kind === 'food');
+    expect(food.length).toBeGreaterThanOrEqual(ZIB.amounts.food[0]);
+    const [wiped, picked] = food;
+    for (let k = 0; k < 40 && wiped.hp > 0; k++) {
+      if (game.clog.gauze >= 1) game.rinse('gauze');
+      game.paint(toolById('gauze'), { x: wiped.x - 10, y: wiped.y }, { x: wiped.x + 10, y: wiped.y }, DT * 3);
+    }
+    expect(wiped.hp).toBe(0);
+    expect(gripWell(game, 'tweezers', picked)).toBe('out');
+    expect(diagnose(picked, STARTER_TOOLS).tool).toBe('gauze');
+    expect(new Game(DON_POPI, 4).items.some((i) => i.kind === 'food')).toBe(false);
   });
 });
 

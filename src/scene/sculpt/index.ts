@@ -109,13 +109,15 @@ async function model(c: Character): Promise<void> {
       if (d2 < eye.r ** 2) z[i] = Math.max(z[i], (eye.z + Math.sqrt(eye.r ** 2 - d2)) * SCULPT.scale);
     }
     if (!hideout || hideout === 'lid') continue;
-    const { place, roll, turn, middle, halfX, halfY, lipZ } = hideout.shape;
-    const q = hideout.fromSculpt({ x, y, z: place.z + lipZ.upper });
-    const across = (q.y - middle) / (halfY + 0.05);
-    if ((q.x / halfX) ** 2 + across ** 2 > 1) continue;
-    const level = (lipZ.upper + lipZ.lower) / 2 - 0.02 - (across * (lipZ.lower - lipZ.upper)) / 2;
-    const along = Math.cos(roll) * (x - place.x) + Math.sin(roll) * (y - place.y);
-    z[i] = Math.max(z[i], (place.z + (level + Math.sin(turn) * along) / Math.cos(turn)) * SCULPT.scale);
+    for (const fold of [hideout].flat()) {
+      const { place, roll, turn, middle, halfX, halfY, lipZ } = fold.shape;
+      const q = fold.fromSculpt({ x, y, z: place.z + lipZ.upper });
+      const across = (q.y - middle) / (halfY + 0.05);
+      if ((q.x / halfX) ** 2 + across ** 2 > 1) continue;
+      const level = (lipZ.upper + lipZ.lower) / 2 - 0.02 - (across * (lipZ.lower - lipZ.upper)) / 2;
+      const along = Math.cos(roll) * (x - place.x) + Math.sin(roll) * (y - place.y);
+      z[i] = Math.max(z[i], (place.z + (level + Math.sin(turn) * along) / Math.cos(turn)) * SCULPT.scale);
+    }
   }
   setDepth(c.id, depth);
 

@@ -70,7 +70,7 @@ const articles: Article[] = [
 let coins = Number(options.get('coins') ?? 175);
 let current: ClientId | null = 'marta';
 let decor = newDecor();
-const tools = new Set<ToolId>(['brush', 'gauze', 'tweezers', 'needle', 'fingers', 'roller']);
+const tools = new Set<ToolId>(['brush', 'gauze', 'tweezers', 'fingers', 'roller']);
 const bought = new Set(['roller']);
 let portrait: HTMLCanvasElement | undefined;
 let sound = true;

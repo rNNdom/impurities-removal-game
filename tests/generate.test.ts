@@ -28,13 +28,13 @@ const PLAN: Record<string, { kinds: GoalKind[]; total: number }> = {
     kinds: ['blackhead', 'pimple', 'ingrown', 'beard', 'mustache', 'brow', 'nose', 'ear', 'crust', 'grime', 'dust', 'hydration'],
     total: 1000,
   },
-  zib: { kinds: ['blackhead', 'pimple', 'crust', 'dust', 'sebum', 'stone'], total: 245 },
-  seta: { kinds: ['blackhead', 'pimple', 'crust', 'dust', 'hydration', 'spore', 'shroom'], total: 199 },
-  vlado: { kinds: ['blackhead', 'pimple', 'brow', 'nose', 'ear', 'crust', 'hydration', 'sebum', 'stone', 'comb', 'monocle'], total: 274 },
-  brontes: { kinds: ['blackhead', 'pimple', 'ingrown', 'beard', 'nose', 'crust', 'grime', 'sebum', 'stone', 'bell'], total: 424 },
+  zib: { kinds: ['blackhead', 'pimple', 'crust', 'dust', 'sebum', 'stone', 'food'], total: 258 },
+  seta: { kinds: ['blackhead', 'pimple', 'crust', 'dust', 'hydration', 'spore', 'shroom', 'food'], total: 210 },
+  vlado: { kinds: ['blackhead', 'pimple', 'brow', 'nose', 'ear', 'crust', 'hydration', 'sebum', 'stone', 'comb', 'monocle', 'food'], total: 287 },
+  brontes: { kinds: ['blackhead', 'pimple', 'ingrown', 'beard', 'nose', 'crust', 'grime', 'sebum', 'stone', 'bell', 'food'], total: 465 },
   triz: {
-    kinds: ['blackhead', 'pimple', 'ingrown', 'beard', 'nose', 'ear', 'crust', 'dust', 'hydration', 'sebum', 'stone', 'boil', 'duck'],
-    total: 462,
+    kinds: ['blackhead', 'pimple', 'ingrown', 'beard', 'nose', 'ear', 'crust', 'dust', 'hydration', 'sebum', 'stone', 'boil', 'duck', 'food'],
+    total: 477,
   },
 };
 
@@ -76,6 +76,7 @@ describe('generator', () => {
       generateItems(c, seed)
         .filter((item) => {
           if (isTucked(item) || ['monocle', 'spore', 'shroom', 'boil'].includes(item.kind)) return false; // these have places of their own
+          if (item.kind === 'food') return !inEllipse(item, c.mouth, 0.2 * c.mouth.rx) || !inPolygon(item, c.face);
           if (isEyeItem(item)) return !c.eyes.some((e) => inEllipse(item, e, 14)) || onEyeball(c, item);
           if (c.eyes.some((e) => inEllipse(item, e)) || inEllipse(item, c.mouth)) return true;
           if (onSkin.includes(item.kind)) return !isSkin(c, item);
@@ -100,7 +101,9 @@ describe('generator', () => {
   it.each(everyone)('always reaches the minimum amount of every kind for $id (from seed $from)', ({ c, some }) => {
     for (const seed of some) {
       const game = new Game(c, seed);
-      for (const [kind, [min, max]] of Object.entries(c.amounts)) {
+      for (const [kind, range] of Object.entries(c.amounts)) {
+        // Hairs in the creases come on top of the ingrown ones anywhere else
+        const [min, max] = kind === 'ingrown' && c.creases ? range.map((n, k) => n + c.creases!.hairs[k]) : range;
         const total = game.tally(kind as GoalKind).total - game.finds.filter((i) => i.kind === kind).length;
         expect(total, `${kind} with seed ${seed}`).toBeGreaterThanOrEqual(min);
         expect(total).toBeLessThanOrEqual(max);

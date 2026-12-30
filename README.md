@@ -34,7 +34,7 @@ Importa el repositorio en Vercel. Detecta Vite solo: build `npm run build`, sali
 | Tomás | Barba, bigote, entrecejo, encarnados, espinillas | 80 | Kit de afeitado |
 | Don Popi | De todo, unas 1000 | 280 | Crema y kit de afeitado, y haber atendido a los otros cuatro |
 
-Se empieza con Brocha, Gasa, Aguja, Pinzas y Dedos. Precios y mejoras: [plan de la etapa 1](docs/plan-etapa-1.md#tienda).
+Se empieza con Brocha, Gasa, Pinzas y Dedos. Precios y mejoras: [plan de la etapa 1](docs/plan-etapa-1.md#tienda).
 
 Quien ya jugaba antes de que existieran los clientes conserva todas las herramientas, su visita con Don Popi y el acceso a él.
 
@@ -46,10 +46,12 @@ Quien ya jugaba antes de que existieran los clientes conserva todas las herramie
 | Barba y bigote | Espuma, luego navaja: lento, hacia abajo, enjuagando la hoja |
 | Entrecejo | Pinzas |
 | Nariz y orejas | Recortador o pinzas |
-| Pelos encarnados | Aguja para liberar, pinzas con tensión pareja |
-| Espinillas | Aguja para abrir, dedos para apretar |
+| Pelos encarnados | Pinzas con tensión pareja |
+| Espinillas | Dedos o extractor, sin abrirlas antes |
 | Puntos negros | Aspirador, dedos o extractor; la tira solo saca los superficiales. Con los dedos, los vecinos salen juntos |
 | Lagañas y suciedad de ojos | Gasa con pasadas suaves (cambiarla al ensuciarse) |
+| Restos de comida en la boca (los de muy lejos) | Gasa o pinzas |
+| Sebo de los pliegues | Abrir el pliegue, sujetarlo con tenazas y frotar con la gasa |
 | Zonas secas | Crema, solo sobre piel limpia |
 
 ### Hallazgos especiales
@@ -59,7 +61,7 @@ Cada cara esconde uno, a veces dos, y Don Popi tres. Se limpian con las herramie
 | Hallazgo | Es un | Cómo sale |
 | --- | --- | --- |
 | El Titán | Punto negro enorme | En cuatro tramos, con una pausa entre cada uno. La tira no puede con él |
-| La Interminable | Pelo encarnado | Aguja, y luego tirar y tirar |
+| La Interminable | Pelo encarnado | Tirar y tirar |
 | El Volcán | Espinilla | Tres erupciones, cada una con otra fuerza: hay que soltar entre una y otra |
 | El Fósil | Lagaña | Se desgasta por capas con la gasa |
 | La Antena | Pelo de entrecejo, nariz u oreja | Larguísima. Si se corta, solo se pierde el tramo en curso |
@@ -72,7 +74,7 @@ Pasarse de fuerza o afeitar a contrapelo irrita la piel y baja la calificación.
 
 ## Controles
 
-- Presionar y arrastrar: usar la herramienta. En dedos, extractor, aguja y pinzas, arrastrar a la derecha da más fuerza y volver a la izquierda afloja, sin importar dónde se empezó.
+- Presionar y arrastrar: usar la herramienta. En dedos, extractor y pinzas, arrastrar a la derecha da más fuerza y volver a la izquierda afloja, sin importar dónde se empezó.
 - Mover la vista sin perder el zoom: botón de flechas, botón derecho, espacio + arrastrar, teclas de flecha o dos dedos.
 - Girar la vista: botón de giro, arrastrar el fondo, botón central o Shift + flechas.
 - Rueda, pellizco o botones +/−: zoom hacia donde apuntas.
@@ -87,7 +89,7 @@ Pasarse de fuerza o afeitar a contrapelo irrita la piel y baja la calificación.
 | `src/decor.ts`, `src/scene/decor.ts` | Decoración del local: reglas y modelos |
 | `src/hideout.ts`, `src/scene/hideout-view.ts` | Lo común a todo lo que se abre y esconde algo |
 | `src/growths.ts`, `src/scene/growths.ts` | Esporas y hongos de Hugus |
-| `src/pouch.ts`, `src/lid.ts` y sus vistas en `src/scene/` | La bolsa de Zib y la peluca del Conde |
+| `src/pouch.ts`, `src/lid.ts` y sus vistas en `src/scene/` | Los pliegues de Zib, Brontes y Triz, y la peluca de Vladimico |
 | `src/scene/sculpt/`, `src/depth.ts` | Caras esculpidas: modelado al cargar, pliegue y profundidad |
 | `src/profile.ts` | Monedas, herramientas, mejoras y visitas, con su guardado |
 | `src/career.ts` | Une perfil y visita: retomar, migrar, cobrar una sola vez y armar la sala |

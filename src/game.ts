@@ -5,10 +5,10 @@ import { generateItems } from './generate';
 import { clamp, distance, distanceToSegment, lerp } from './geometry';
 import { isTucked, type Hideout } from './hideout';
 import { Lid } from './lid';
-import { MAW, Maw, Pouch } from './pouch';
+import { MAW, Maw, Pouch, Pouches } from './pouch';
 import { phaseEnd, phaseOf, rareById, type RarePhase, type RareTechnique } from './rares';
 import { isUnderStrip, stripPosition } from './strip';
-import { TECHNIQUES, type Technique, type Tool } from './tools';
+import { nozzlesOf, TECHNIQUES, type Technique, type Tool } from './tools';
 import { isPimple, type GoalKind, type Item, type Kind, type Point, type RareId, type ToolId } from './types';
 
 /** Skin can only be hydrated once nothing dirty remains this close to it. */
@@ -21,16 +21,14 @@ const GAUZE_MAX_SPEED = 1100;
 const FOSSIL_TRAVEL = 500;
 /** Blackheads this close to the one being squeezed come out with it. */
 const SQUEEZE_REACH = 9.5;
-/** How far the second nozzle of the vacuum gets. */
+/** How far the other nozzles of the vacuum get. */
 const DOUBLE_REACH = 36;
+/** How much farther everything of the vacuum reaches with the wide nozzle. */
+const WIDE_NOZZLE = 1.6;
 /** Seconds between two pores that burst. */
 const POP_REST = 0.055;
 /** Hairs that fill the razor up. */
 const RAZOR_CAPACITY = 60;
-/** Share of a target that comes out when its preparation was skipped. */
-const UNPREPARED_LIMIT = 0.3;
-/** A special find gives even less: not a single phase. */
-const UNPREPARED_RARE = 0.1;
 /** Force below which the player has let go between two phases. */
 export const LET_GO = 0.3;
 
@@ -104,17 +102,13 @@ export function diagnose(i: Item, owned?: readonly ToolId[]): Diagnosis {
         ? { title: 'Pelo rebelde', advice: 'Usa el recortador', tool: 'trimmer' }
         : { title: 'Pelo rebelde', advice: 'Sácalo con las pinzas', tool: 'tweezers' };
     case 'ingrown':
-      return i.open
-        ? { title: 'Pelo liberado', advice: 'Tira despacio con las pinzas', tool: 'tweezers' }
-        : { title: 'Pelo encarnado', advice: 'Libéralo con la aguja', tool: 'needle' };
+      return { title: 'Pelo encarnado', advice: 'Tira despacio con las pinzas', tool: 'tweezers' };
     case 'boil':
-      return i.open
-        ? { title: 'Forúnculo abierto', advice: 'Aprieta con los dedos, sin prisa: hay para rato', tool: 'fingers' }
-        : { title: 'Forúnculo', advice: 'Pínchalo con la aguja', tool: 'needle' };
+      return { title: 'Forúnculo', advice: 'Aprieta con los dedos, sin prisa: hay para rato', tool: 'fingers' };
     case 'pimple':
-      return i.open
-        ? { title: 'Espinilla abierta', advice: 'Aprieta con los dedos', tool: 'fingers' }
-        : { title: 'Espinilla cerrada', advice: 'Ábrela con la aguja', tool: 'needle' };
+      return has('extractor')
+        ? { title: 'Espinilla', advice: 'Apriétala con los dedos o sácala con el extractor', tool: has('fingers') ? 'fingers' : 'extractor' }
+        : { title: 'Espinilla', advice: 'Apriétala con los dedos', tool: 'fingers' };
     case 'blackhead':
       return {
         title: isDeep(i) ? 'Punto negro profundo' : 'Punto negro superficial',
@@ -124,7 +118,7 @@ export function diagnose(i: Item, owned?: readonly ToolId[]): Diagnosis {
     case 'hydration':
       return { title: 'Piel seca', advice: 'Extiende crema', tool: 'cream' };
     case 'sebum':
-      return { title: 'Sebo escondido', advice: 'Ábrelo, sujétalo con una tenaza y ráspalo con la espátula', tool: 'scraper' };
+      return { title: 'Sebo escondido', advice: 'Ábrelo, sujétalo con una tenaza y límpialo con la gasa', tool: 'gauze' };
     case 'stone':
       return { title: 'Piedra de sebo', advice: 'Está dura como un tonsilolito: tira de ella con las pinzas', tool: 'tweezers' };
     case 'comb':
@@ -139,6 +133,10 @@ export function diagnose(i: Item, owned?: readonly ToolId[]): Diagnosis {
       return { title: 'Un cencerro', advice: 'Abre el pliegue y tira de él con las pinzas', tool: 'tweezers' };
     case 'monocle':
       return { title: 'Monóculo incrustado', advice: 'Desencájalo con las pinzas', tool: 'tweezers' };
+    case 'food':
+      return has('gauze')
+        ? { title: 'Restos de comida', advice: 'Límpialos con la gasa o sácalos con las pinzas', tool: 'gauze' }
+        : { title: 'Restos de comida', advice: 'Sácalos con las pinzas', tool: 'tweezers' };
   }
 }
 
@@ -175,15 +173,19 @@ export class Game {
     /** Whether the face hides special finds. A restored visit keeps whatever it had. */
     finds = true,
   ) {
-    this.hideout = !character.sculpture?.hideout ? null : character.sculpture.hideout === 'lid' ? new Lid()
-      : character.sculpture.hideout === MAW ? new Maw(MAW) : new Pouch(character.sculpture.hideout);
+    const hideout = character.sculpture?.hideout;
+    this.hideout = !hideout ? null : hideout === 'lid' ? new Lid() : Array.isArray(hideout) ? new Pouches(hideout)
+      : hideout === MAW ? new Maw(MAW) : new Pouch(hideout);
     this.items = generateItems(character, seed, snapshot ? !!snapshot.finds : finds);
-    const ordinary = this.items.filter((i) => !i.rare);
+    // Nothing has to be opened before it is squeezed or pulled any more
+    for (const item of this.items) if (isPimple(item.kind) || item.kind === 'ingrown') item.open = true;
+    // What a face gained since the visit was saved comes after the rest, and is still all there
+    const ordinary = this.items.filter((i) => !i.rare).slice(0, snapshot?.hp.length);
     if (!snapshot || snapshot.hp.length !== ordinary.length) return;
     ordinary.forEach((item, i) => {
       item.hp = clamp(snapshot.hp[i], 0, 1);
       item.prep = clamp(snapshot.prep[i] ?? 0, 0, 1);
-      item.open = snapshot.open[i] === 1;
+      item.open ||= snapshot.open[i] === 1;
     });
     this.sores = snapshot.sores.map((s) => ({ ...s }));
     this.damage = snapshot.damage;
@@ -191,7 +193,7 @@ export class Game {
       const saved = snapshot.finds?.[i];
       if (saved?.id !== item.rare!.id) return;
       item.hp = clamp(saved.hp, 0, 1);
-      item.open = saved.open;
+      item.open ||= saved.open;
     });
     this.combo = comboState(snapshot.combo?.count, snapshot.combo?.best);
   }
@@ -240,7 +242,7 @@ export class Game {
   }
 
   get started(): boolean {
-    return this.items.some((i) => i.hp < 1 || i.prep > 0 || i.open);
+    return this.items.some((i) => i.hp < 1 || i.prep > 0);
   }
 
   /** 1 to 3 stars, depending on how gently the skin was treated. */
@@ -316,7 +318,9 @@ export class Game {
 
   /** Area of effect of a tool, upgrades included. */
   radiusOf(tool: Tool): number {
-    return tool.id === 'razor' && this.upgrades.has('razor-wide') ? tool.radius * 1.5 : tool.radius;
+    if (tool.id === 'razor' && this.upgrades.has('razor-wide')) return tool.radius * 1.5;
+    if (tool.id === 'vacuum' && this.upgrades.has('vacuum-wide')) return tool.radius * WIDE_NOZZLE;
+    return tool.radius;
   }
 
   /** Applies a paint tool from a to b during dt seconds. */
@@ -328,7 +332,6 @@ export class Game {
       case 'gauze': return this.wipe(a, b, travel, dt, radius);
       case 'cream': return this.moisturise(a, b, travel, radius);
       case 'roller': return this.cool(a, b, travel, radius);
-      case 'scraper': return this.scrape(a, b, travel, radius);
       case 'fingers': return this.pop(a, b, dt, radius);
       case 'brush': {
         const touched = this.within(['dust'], a, b, radius);
@@ -391,16 +394,18 @@ export class Game {
   }
 
   private wipe(a: Point, b: Point, travel: number, dt: number, radius: number): PaintResult {
-    const items = this.within(['crust', 'grime'], a, b, radius);
-    if (!items.length) return { touched: [] };
+    const found = this.within(WIPED, a, b, radius);
+    // Sebum is tucked in its fold: only what is uncovered can be wiped
+    const items = found.filter((i) => this.canReach(i));
+    if (!items.length) return { touched: [], problem: found.length ? 'shut' : undefined };
     if (this.clog.gauze >= 1) return { touched: [], problem: 'clogged' };
     if (travel / Math.max(dt, 0.001) > GAUZE_MAX_SPEED) return { touched: [], problem: 'rough' };
     for (const i of items) {
       const amount = i.rare
         // However fast the strokes, stone takes its time
         ? Math.min(travel / FOSSIL_TRAVEL, dt / rareTechnique(i, 'gauze')!.seconds)
-        : travel / (i.kind === 'crust' ? 130 : 90);
-      this.clog.gauze = Math.min(1, this.clog.gauze + Math.min(amount, i.hp) / 18);
+        : travel / WIPE_TRAVEL[i.kind as Wiped](i);
+      this.clog.gauze = Math.min(1, this.clog.gauze + (Math.min(amount, i.hp) * (i.kind === 'sebum' ? 2.4 : 1)) / 18);
       this.wear(i, amount, 'gauze');
     }
     return { touched: items };
@@ -430,15 +435,6 @@ export class Game {
   /** What is tucked away has to be uncovered first. */
   canReach(item: Item): boolean {
     return !isTucked(item) || !!this.hideout?.reaches(item);
-  }
-
-  private scrape(a: Point, b: Point, travel: number, radius: number): PaintResult {
-    const lumps = this.within(['sebum'], a, b, radius);
-    const touched = lumps.filter((i) => this.canReach(i));
-    if (!touched.length) return { touched, problem: lumps.length ? 'shut' : undefined };
-    // Sticky: the bigger the lump, the more strokes
-    for (const i of touched) this.wear(i, travel / (110 + i.r * 7), 'scraper');
-    return { touched };
   }
 
   private cool(a: Point, b: Point, travel: number, radius: number): PaintResult {
@@ -491,8 +487,18 @@ export const suction = (seconds: number) =>
 
 const rareTechnique = (item: Item, tool: ToolId): RareTechnique | undefined => item.rare && rareById(item.rare.id).techniques[tool];
 
+/** Travel of the gauze, in plane units, that wipes one off. Sebum is sticky: the bigger the lump, the more strokes. */
+type Wiped = 'crust' | 'grime' | 'sebum' | 'food';
+const WIPED: Wiped[] = ['crust', 'grime', 'sebum', 'food'];
+const WIPE_TRAVEL: Record<Wiped, (i: Item) => number> = {
+  crust: () => 130,
+  grime: () => 90,
+  sebum: (i) => 110 + i.r * 7,
+  food: (i) => 60 + i.r * 6,
+};
+
 /** `phase`: a special find gave in up to the end of a phase that is not the last one. */
-export type GripEvent = 'none' | 'moving' | 'phase' | 'opened' | 'out' | 'hurt' | 'snapped';
+export type GripEvent = 'none' | 'moving' | 'sinking' | 'phase' | 'out' | 'hurt' | 'snapped';
 
 /**
  * One tool locked on one target. The player only controls `force`; inside the right band the
@@ -502,8 +508,6 @@ export type GripEvent = 'none' | 'moving' | 'phase' | 'opened' | 'out' | 'hurt' 
  */
 export class Grip {
   readonly technique: Technique;
-  /** Progress of `open` techniques; `clean` ones store it in the item's hp. */
-  private opening = 0;
   private strain = 0;
   private clock = 0;
   /** Seconds left of the pause between two phases. */
@@ -523,19 +527,26 @@ export class Grip {
     readonly item: Item,
   ) {
     this.technique = TECHNIQUES[tool.id]![item.kind]!;
-    this.rare = this.technique.effect === 'clean' ? rareTechnique(item, tool.id) : undefined;
+    this.rare = rareTechnique(item, tool.id);
     this.companions = this.findCompanions();
   }
 
   private findCompanions(): Item[] {
     const { game, tool, item } = this;
     if (item.kind !== 'blackhead' || item.rare) return [];
-    const isOther = (kind: Kind, i: Item) => i !== item && kind === 'blackhead' && !i.rare;
-    if (tool.id === 'fingers')
-      return game.items.filter((i) => isOther(i.kind, i) && i.hp > 0 && distance(i, item) <= SQUEEZE_REACH);
-    if (tool.id !== 'vacuum' || !game.upgrades.has('vacuum-double')) return [];
-    const second = game.nearest(item, DOUBLE_REACH, isOther);
-    return second ? [second] : [];
+    const isOther = (i: Item) => i !== item && i.kind === 'blackhead' && !i.rare && i.hp > 0;
+    if (tool.id === 'fingers') return game.items.filter((i) => isOther(i) && distance(i, item) <= SQUEEZE_REACH);
+    if (tool.id !== 'vacuum') return [];
+    const reach = DOUBLE_REACH * (game.upgrades.has('vacuum-wide') ? WIDE_NOZZLE : 1);
+    return game.items
+      .filter((i) => isOther(i) && hitDistance(i, item, item) <= reach)
+      .sort((a, b) => distance(a, item) - distance(b, item))
+      .slice(0, nozzlesOf(game.upgrades) - 1);
+  }
+
+  /** The vacuum that minds its own suction: whatever the hand does, it works at the right force. */
+  get automatic(): boolean {
+    return this.tool.id === 'vacuum' && this.game.upgrades.has('vacuum-auto');
   }
 
   /** Small ones give in sooner. */
@@ -547,7 +558,7 @@ export class Grip {
   }
 
   get progress(): number {
-    return this.technique.effect === 'open' ? this.opening : 1 - this.item.hp;
+    return 1 - this.item.hp;
   }
 
   /** Where a special find is. Null for anything ordinary, and while it is only being opened. */
@@ -560,28 +571,8 @@ export class Grip {
     return this.holding ? 'release' : this.rest > 0 ? 'rest' : null;
   }
 
-  /** Something still needs doing before this can finish. */
-  get unprepared(): boolean {
-    const { item, tool } = this;
-    if (isPimple(item.kind)) return tool.id !== 'needle' && !item.open;
-    return item.kind === 'ingrown' && tool.id === 'tweezers' && !item.open;
-  }
-
-  /** Nothing left for this tool to do here. */
-  get redundant(): boolean {
-    return this.technique.effect === 'open' && this.item.open;
-  }
-
-  get stuck(): boolean {
-    return this.unprepared && this.progress >= this.unpreparedLimit - 1e-6;
-  }
-
-  private get unpreparedLimit(): number {
-    return this.item.rare ? UNPREPARED_RARE : UNPREPARED_LIMIT;
-  }
-
   get band(): [number, number] {
-    const { center, width, effect } = this.technique;
+    const { center, width, seconds, wander = 0 } = this.technique;
     const { phase } = this;
     if (phase) {
       const { bands } = this.rare!;
@@ -589,14 +580,17 @@ export class Grip {
       return [low, high];
     }
     const personal = (((this.item.seed * 7.3) % 1) - 0.5) * 0.14;
-    const loosening = effect === 'clean' && this.technique.seconds > 1 ? this.progress * 0.2 : 0;
-    const middle = center + personal - loosening;
+    const loosening = seconds > 1 ? this.progress * 0.2 : 0;
+    // Two slow waves that never quite repeat
+    const fight = wander * (0.7 * Math.sin(this.clock * 1.9 + this.item.seed * 9) + 0.3 * Math.sin(this.clock * 4.3));
+    const middle = center + personal - loosening + fight;
     return [middle - width / 2, middle + width / 2];
   }
 
   step(force: number, dt: number): GripEvent {
     const [low, high] = this.band;
     this.clock += dt;
+    if (this.automatic) force = Math.min(force, (low + high) / 2);
     if (this.waiting) {
       if (force < LET_GO) this.holding = false;
       this.rest = Math.max(0, this.rest - dt);
@@ -620,20 +614,20 @@ export class Grip {
       return 'none';
     }
     this.strain = Math.max(0, this.strain - dt * 2);
-    if (force < low || this.stuck) return 'none';
+    if (force < low) {
+      const { sink } = this.technique;
+      if (sink && !this.rare && this.item.hp < 1) {
+        this.item.hp = Math.min(1, this.item.hp + sink * dt);
+        return 'sinking';
+      }
+      return 'none';
+    }
 
     // Stick-slip: it gives way in little spurts instead of at a constant speed.
     const spurt = 1 + 0.75 * Math.sin(this.clock * 11 + this.item.seed * 20);
     const amount = (dt / this.seconds) * spurt;
-    if (this.technique.effect === 'open') {
-      this.opening = Math.min(1, this.opening + amount);
-      if (this.stuck || this.opening < 1) return 'moving';
-      this.item.open = true;
-      return 'opened';
-    }
-    const floor = this.unprepared ? 1 - this.unpreparedLimit : 0;
-    const hp = Math.max(floor, this.item.hp - amount);
-    if (this.rare && !this.unprepared) {
+    const hp = Math.max(0, this.item.hp - amount);
+    if (this.rare) {
       const { pause, letGo } = rareById(this.item.rare!.id);
       const event = this.game.advance(this.item, amount, this.tool.id);
       if (event === 'out') this.finish();

@@ -1,5 +1,5 @@
 import { anchor, Grip, suction, type Game, type GripEvent } from '../src/game';
-import { TECHNIQUES, toolById } from '../src/tools';
+import { toolById } from '../src/tools';
 import type { Item, ToolId } from '../src/types';
 
 export const DT = 1 / 60;
@@ -40,7 +40,7 @@ export function pullLikeAPerson(game: Game, tool: ToolId, item: Item, limit = 40
     force += Math.max(-2 * DT, Math.min(2 * DT, target - force));
     const event = grip.step(tool === 'vacuum' ? suction(seconds) : force, DT);
     if (event !== 'none' && event !== 'moving') events.push(event);
-    if (event === 'out' || event === 'opened') break;
+    if (event === 'out') break;
   }
   return { seconds, events };
 }
@@ -63,4 +63,3 @@ export function rub(game: Game, tool: ToolId, item: Item, speed: number, limit =
   return seconds;
 }
 
-export const opensFirst = (item: Item) => !!TECHNIQUES.needle![item.kind];

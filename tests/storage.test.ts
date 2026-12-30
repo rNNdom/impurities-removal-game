@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DON_POPI, NICO } from '../src/character';
+import { BRONTES, DON_POPI, NICO } from '../src/character';
 import { Game } from '../src/game';
 import { settle } from '../src/career';
 import { clientById } from '../src/clients';
@@ -9,6 +9,7 @@ import { loadProfile, newProfile } from '../src/profile';
 import { loadGame, saveGame, loadSoftHoles, saveSoftHoles } from '../src/storage';
 import stage1 from './fixtures/stage-1.json';
 import { fingerprint } from './helpers';
+import { isPimple } from '../src/types';
 
 describe('storage', () => {
   let data: Map<string, string>;
@@ -18,6 +19,24 @@ describe('storage', () => {
       getItem: (k: string) => data.get(k) ?? null,
       setItem: (k: string, v: string) => void data.set(k, v),
     });
+  });
+
+  it('starts over a visit saved before its face changed, and keeps those of everyone else', () => {
+    const brontes = new Game(BRONTES, 5);
+    brontes.items[0].hp = 0;
+    saveGame(brontes);
+    expect(loadGame()!.items[0].hp).toBe(0);
+    const old = JSON.parse(data.get('popina:save')!);
+    delete old.revision;
+    data.set('popina:save', JSON.stringify(old));
+    expect(loadGame()).toBeNull();
+    const nico = new Game(NICO, 5);
+    nico.items[0].hp = 0;
+    saveGame(nico);
+    const older = JSON.parse(data.get('popina:save')!);
+    delete older.revision;
+    data.set('popina:save', JSON.stringify(older));
+    expect(loadGame()!.items[0].hp).toBe(0);
   });
 
   it('restores exactly what was cleaned', () => {
@@ -56,7 +75,9 @@ describe('storage', () => {
       const old = JSON.parse(save);
       expect(game.items.map((i) => i.hp)).toEqual(old.hp);
       expect(game.items.map((i) => i.prep)).toEqual(old.prep);
-      expect(game.items.map((i) => (i.open ? 1 : 0))).toEqual(old.open);
+      // Pimples and ingrown hairs are no longer opened before they come out: they all count as open now
+      const opened = (k: number) => isPimple(game.items[k].kind) || game.items[k].kind === 'ingrown';
+      expect(game.items.map((i) => (i.open ? 1 : 0))).toEqual(old.open.map((o: number, k: number) => (opened(k) ? 1 : o)));
       expect(game.sores).toEqual(old.sores);
       expect(game.damage).toBe(old.damage);
 
@@ -78,7 +99,8 @@ describe('storage', () => {
       const { collection, decor, tools, ...rest } = loadProfile()!;
       const { tools: before, ...old } = JSON.parse(stage1.profile);
       expect(rest).toEqual(old);
-      expect([...tools].sort()).toEqual([...before].sort());
+      // The needle is gone from the game, and from the tools of whoever had it
+      expect([...tools].sort()).toEqual(before.filter((t: string) => t !== 'needle').sort());
       expect(collection).toEqual({ jar: {}, album: {}, bestCombo: 0 });
       expect(decor).toEqual({ owned: ['wall-mint'], placed: { wall: 'wall-mint' } });
     });

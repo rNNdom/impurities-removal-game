@@ -299,7 +299,9 @@ describe('coming back', () => {
   /** Exactly what the game stored before there were profiles. */
   const oldSave = (game: Game) => {
     saveGame(game);
-    const { combo, ...rest } = JSON.parse(data.get(SAVE)!);
+    // What saves from before the runs and the revisions of faces did not have
+    const { combo, revision, ...rest } = JSON.parse(data.get(SAVE)!);
+    expect(revision).toBe(0);
     expect(combo).toEqual({ count: 0, best: 0 });
     data.set(SAVE, JSON.stringify(rest));
     expect(Object.keys(JSON.parse(data.get(SAVE)!)).sort()).toEqual(['character', 'damage', 'hp', 'open', 'prep', 'seed', 'sores', 'version']);
@@ -380,5 +382,8 @@ describe('lobby', () => {
     expect(shop.find((i) => i.id === 'vacuum-double')).toMatchObject({ kind: 'upgrade', state: 'locked', lockedBy: 'Antes: Aspirador', icon: 'vacuum' });
     expect(shop.find((i) => i.id === 'razor-wide')!.lockedBy).toBe('Antes: Kit de afeitado');
     expect(shop.find((i) => i.id === 'shaving-kit')).toMatchObject({ kind: 'tool', state: 'unaffordable', icon: 'razor' });
+    expect(shop.find((i) => i.id === 'vacuum-auto')!.lockedBy).toBe('Antes: Aspirador y Doble boquilla');
+    const withVacuum = { ...newProfile(), tools: [...newProfile().tools, 'vacuum' as const] };
+    expect(hubView(careerWith(withVacuum), NOBODY).shop.find((i) => i.id === 'vacuum-triple')!.lockedBy).toBe('Antes: Doble boquilla');
   });
 });

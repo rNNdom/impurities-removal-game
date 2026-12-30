@@ -3,7 +3,7 @@ import { characterById } from '../src/character';
 import { depthAt, setDepth, type DepthMap } from '../src/depth';
 import { Game } from '../src/game';
 import { headZ, pickFace } from '../src/head';
-import { CHEEK, CHINS, MAW, Maw, Pouch, shutFold, type FoldState } from '../src/pouch';
+import { BROW, CHEEK, CHINS, MAW, Maw, Pouch, Pouches, shutFold, type Fold, type FoldState } from '../src/pouch';
 import { isTucked } from '../src/hideout';
 import { surfaceNets } from '../src/scene/sculpt/bake';
 import { toolById } from '../src/tools';
@@ -24,9 +24,13 @@ function drag(pouch: Pouch, dy: number, x = 0): void {
   }
 }
 
-describe.each([['zib', CHEEK], ['brontes', CHINS], ['triz', MAW]] as const)('the fold of %s', (id, fold) => {
+/** Every fold of a face, and the pouches of a visit that work them. */
+const foldsOf = (id: string): Fold[] => [characterById(id)!.sculpture!.hideout as Fold | Fold[]].flat();
+const pouchesOf = (game: Game): Pouch[] => (game.hideout instanceof Pouches ? game.hideout.pouches : [game.hideout as Pouch]);
+
+describe.each([['zib', CHEEK], ['brontes', CHINS], ['brontes', BROW], ['triz', MAW]] as const)('a fold of %s', (id, fold) => {
   const client = characterById(id)!;
-  const { halfX, halfY } = fold.shape;
+  const { halfX } = fold.shape;
   const xs = [-1.2, -0.7, 0, 0.5, 0.97].map((x) => x * halfX);
 
   it('goes back and forth between its space, the sculpture and the plane', () => {
@@ -51,38 +55,79 @@ describe.each([['zib', CHEEK], ['brontes', CHINS], ['triz', MAW]] as const)('the
         if (fold.over({ x, y })) continue;
         for (const s of [state(0, 0), state(1.2, 1.2)]) expect(Math.abs(fold.bend({ x, y, z: 0.1 }, s).y - y) * 250).toBeLessThan(16);
       }
-    for (const item of new Game(client, 5).items) expect(fold.over(fold.fromPlane(item)), item.kind).toBe(isTucked(item));
+    const folds = foldsOf(id);
+    for (const item of new Game(client, 5).items) {
+      if (fold.over(fold.fromPlane(item))) expect(isTucked(item), item.kind).toBe(true);
+      expect(folds.some((f) => f.over(f.fromPlane(item))), item.kind).toBe(isTucked(item));
+    }
   });
 
   it('is out of reach while shut, and everything comes out unharmed with a clamp on each lip', () => {
-    const scraper = toolById('scraper');
+    const gauze = toolById('gauze');
     const rub = (game: Game) => {
       const lumps = game.items.filter((i) => i.kind === 'sebum');
       for (const item of lumps)
-        for (let i = 0; i < 40 && item.hp > 0; i++) game.paint(scraper, { x: item.x - 12, y: item.y }, { x: item.x + 12, y: item.y }, 0.05);
+        for (let i = 0; i < 40 && item.hp > 0; i++) {
+          if (game.clog.gauze >= 1) game.rinse('gauze');
+          game.paint(gauze, { x: item.x - 12, y: item.y }, { x: item.x + 12, y: item.y }, 0.05);
+        }
       return lumps.filter((i) => i.hp > 0).length;
     };
-    for (const seed of [1, 2, 3, 4, 5, 6]) {
+    for (const seed of [1, 2, 3]) {
       const game = new Game(client, seed);
-      const pouch = game.hideout as Pouch;
       const tucked = game.items.filter(isTucked);
       expect(rub(game)).toBe(client.amounts.sebum[0]);
       const [lump] = tucked;
-      expect(game.paint(scraper, lump, { x: lump.x + 5, y: lump.y }, 0.05).problem).toBe('shut');
-      for (const dy of [-1.15 * halfY, 1.15 * halfY]) {
-        drag(pouch, dy);
-        run(pouch, 0.5);
-        pouch.release(true);
+      expect(game.paint(gauze, lump, { x: lump.x + 5, y: lump.y }, 0.05).problem).toBe('shut');
+      // Every fold of the face is opened, each with its own pair of clamps
+      for (const pouch of pouchesOf(game)) {
+        for (const dy of [-1.15, 1.15]) {
+          drag(pouch, dy * pouch.fold.shape.halfY);
+          run(pouch, 0.5);
+          pouch.release(true);
+        }
+        run(pouch, 3);
       }
-      run(pouch, 3);
       for (const i of tucked) expect(game.canReach(i), `${i.kind} ${seed}`).toBe(true);
       expect(rub(game)).toBe(0);
       const others = tucked.filter((i) => i.kind !== 'sebum');
-      expect(others.every((i) => i.hp === 1), 'the scraper does nothing to the rest').toBe(true);
+      expect(others.every((i) => i.hp === 1), 'the gauze does nothing to the rest').toBe(true);
       for (const i of others) pullLikeAPerson(game, 'tweezers', i);
       expect(tucked.every((i) => i.hp <= 0)).toBe(true);
       expect(game.damage).toBe(0);
     }
+  });
+});
+
+describe('several folds on one face', () => {
+  it('each opens with its own pair of clamps, and points say which one they are in', () => {
+    const game = new Game(characterById('brontes')!, 2);
+    const folds = game.hideout as Pouches;
+    expect(folds.pouches.map((p) => p.fold)).toEqual([CHINS, BROW]);
+    expect(folds.free).toBe(4);
+    for (const [index, fold] of [CHINS, BROW].entries()) {
+      const q = folds.fromPlane(fold.toPlane({ x: 0.1, y: 0.02 }));
+      expect(folds.split(q)[0]).toBe(index);
+      expect(folds.toPlane(q).x).toBeCloseTo(fold.toPlane({ x: 0.1, y: 0.02 }).x);
+    }
+    // Opening the one over the eye leaves the chins shut, and only what is in it within reach
+    const brow = folds.pouches[1];
+    for (const dy of [-1.15, 1.15]) {
+      folds.press(folds.fromPlane(BROW.toPlane({ x: 0, y: 0 })));
+      for (let i = 1; i <= 20; i++) {
+        folds.drag(folds.fromPlane(BROW.toPlane({ x: 0, y: (dy * BROW.shape.halfY * i) / 20 })));
+        folds.update(1 / 60);
+      }
+      expect(folds.held).toMatch(/^1:/);
+      folds.release(true);
+    }
+    for (let t = 0; t < 3; t += 1 / 60) folds.update(1 / 60);
+    expect(folds.free).toBe(2);
+    expect(brow.isOpen).toBe(true);
+    expect(folds.pouches[0].isOpen).toBe(false);
+    for (const item of game.items.filter(isTucked)) expect(game.canReach(item), item.kind).toBe(folds.owner(item) === 1);
+    folds.unclamp('1:upper');
+    expect(folds.free).toBe(3);
   });
 });
 

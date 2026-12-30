@@ -82,7 +82,8 @@ describe('missing tools', () => {
 
   it('does not suggest an alternative that another need already covers', () => {
     expect(missingTools(['nose', 'brow'], [])).toEqual(['tweezers']);
-    expect(missingTools(['blackhead', 'pimple'], ['needle'])).toEqual(['fingers']);
+    expect(missingTools(['pimple', 'boil'], [])).toEqual(['fingers']);
+    expect(missingTools(['blackhead', 'pimple'], ['extractor'])).toEqual([]);
   });
 });
 
@@ -115,6 +116,25 @@ describe('shop', () => {
     const double = buy(vacuum, 'vacuum-double')!;
     expect(double.upgrades).toEqual(['vacuum-double']);
     expect(buy(double, 'vacuum-double')).toBeNull();
+  });
+
+  it('sells what builds on the double nozzle only once it is owned', () => {
+    const vacuum = buy(rich(), 'vacuum')!;
+    for (const id of ['vacuum-wide', 'vacuum-triple', 'vacuum-auto']) {
+      expect(itemState(vacuum, item(id)), id).toBe('locked');
+      expect(buy(vacuum, id)).toBeNull();
+    }
+    let profile = buy(vacuum, 'vacuum-double')!;
+    for (const id of ['vacuum-wide', 'vacuum-triple', 'vacuum-auto']) profile = buy(profile, id)!;
+    expect(profile.upgrades).toEqual(['vacuum-double', 'vacuum-wide', 'vacuum-triple', 'vacuum-auto']);
+  });
+
+  it('sells neither needle nor spatula any more: the gauze wipes sebum and nothing is opened before squeezing', () => {
+    const tools = [...STARTER_TOOLS, ...SHOP.flatMap((i) => i.tools)];
+    expect(tools).not.toContain('needle');
+    expect(tools).not.toContain('scraper');
+    expect(missingTools(['sebum'], STARTER_TOOLS)).toEqual(['clamp']);
+    expect(missingTools(['pimple', 'ingrown', 'food'], STARTER_TOOLS)).toEqual([]);
   });
 });
 
@@ -225,7 +245,10 @@ describe('pace of stage 2', () => {
 });
 
 describe('pace of the whole game', () => {
-  /** Meets whoever is new, otherwise serves anybody, and saves up for the cheapest thing left: tools first, then what attracts somebody. */
+  /**
+   * Meets whoever is new, otherwise serves anybody, and saves up for the cheapest thing left: tools and their upgrades first,
+   * then what attracts somebody, and last of all what only builds on another upgrade.
+   */
   function career(seed: number) {
     const rng = createRng(seed);
     const lures = CLIENTS.map((c) => c.lure);
@@ -242,7 +265,7 @@ describe('pace of the whole game', () => {
       if (CLIENTS.every((c) => profile.visits[c.id])) met ||= visit;
       for (;;) {
         const wanted = [
-          ...SHOP.filter((i) => !['owned', 'locked'].includes(itemState(profile, i))).map((i) => ({ ...i, turn: 0 })),
+          ...SHOP.filter((i) => !['owned', 'locked'].includes(itemState(profile, i))).map((i) => ({ ...i, turn: i.after ? 2 : 0 })),
           ...DECOR.filter((d) => !profile.decor.owned.includes(d.id)).map((d) => ({ ...d, turn: lures.includes(d.id) ? 1 : 2 })),
         ].sort((a, b) => a.turn - b.turn || a.price - b.price);
         if (!wanted.length) return { met, all: visit };

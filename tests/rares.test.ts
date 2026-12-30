@@ -6,7 +6,7 @@ import { generateItems } from '../src/generate';
 import { footprint, formatSize, generateRares, phaseOf, RARES, rareById } from '../src/rares';
 import { TOOLS, toolById } from '../src/tools';
 import type { Item, RareId, ToolId } from '../src/types';
-import { DT, opensFirst, pullLikeAPerson, rub } from './helpers';
+import { DT, pullLikeAPerson, rub } from './helpers';
 
 const SEEDS = Array.from({ length: 1500 }, (_, i) => i * 104729 + 11);
 const roll = (c: Character) => SEEDS.map((seed) => generateRares(c, seed, []));
@@ -127,7 +127,7 @@ const WAYS: [RareId, Item['kind'], ToolId][] = [
   ['antenna', 'ear', 'trimmer'],
   ['fossil', 'crust', 'gauze'],
 ];
-const ALL: UpgradeId[] = ['vacuum-double', 'tweezers-firm', 'strip-deep', 'razor-wide'];
+const ALL: UpgradeId[] = ['vacuum-double', 'tweezers-firm', 'strip-deep', 'razor-wide', 'vacuum-wide', 'vacuum-triple', 'vacuum-auto'];
 
 describe('taking finds out', () => {
   it.each(WAYS)('%s (%s) with the %s takes 5 to 9 seconds without a scratch, upgrades or not', (id, kind, tool) => {
@@ -136,7 +136,6 @@ describe('taking finds out', () => {
       const phases: number[] = [];
       game.onPhase = (_, phase) => phases.push(phase);
       let seconds = 0;
-      if (opensFirst(item)) seconds += pullLikeAPerson(game, 'needle', item).seconds;
       seconds += toolById(tool).mode === 'grip' ? pullLikeAPerson(game, tool, item).seconds : rub(game, tool, item, 400);
       expect(item.hp).toBe(0);
       expect(seconds).toBeGreaterThan(5);
@@ -234,18 +233,9 @@ describe('taking finds out', () => {
     expect(second.phase!.index).toBe(1);
   });
 
-  it('must be opened first, like their relatives', () => {
+  it('need no opening first, like their relatives', () => {
     for (const [id, tool] of [['volcano', 'fingers'], ['endless', 'tweezers']] as const) {
       const { game, item } = withFind(id);
-      const phases: number[] = [];
-      game.onPhase = (_, phase) => phases.push(phase);
-      const grip = new Grip(game, toolById(tool), item);
-      for (let i = 0; i < 900; i++) grip.step((grip.band[0] + grip.band[1]) / 2, DT);
-      expect(grip.stuck, id).toBe(true);
-      expect(item.hp).toBeCloseTo(0.9);
-      expect(phases).toEqual([]);
-      const needle = pullLikeAPerson(game, 'needle', item);
-      expect(needle.events).toEqual(['opened']);
       expect(pullLikeAPerson(game, tool, item).events.at(-1)).toBe('out');
     }
   });

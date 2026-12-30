@@ -229,12 +229,6 @@ export function createTool(id: ToolId): ToolModel {
       model.frame = { center: 1.25, size: 2.7 };
       break;
     }
-    case 'needle': {
-      root.add(new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.7, 16).rotateX(Math.PI).translate(0, 0.35, 0), steel));
-      root.add(cylinder(steel, 0.06, 0.024, 0.68, 0.85), capsule(coral, 0.085, 0.8, 2.5), cylinder(steel, 0.088, 0.088, 1.02, 1.08), cylinder(steel, 0.088, 0.088, 1.14, 1.2));
-      model.frame = { center: 1.25, size: 2.7 };
-      break;
-    }
     case 'tweezers': {
       const arms = [-1, 1].map((side) => {
         const pivot = new THREE.Group();
@@ -257,17 +251,6 @@ export function createTool(id: ToolId): ToolModel {
       root.add(clamp.root);
       model.press = (p) => clamp.gape(lerp(0.8, 0.1, p));
       model.frame = { center: 0.65, size: 1.7 };
-      break;
-    }
-    case 'scraper': {
-      const spoon = new THREE.Mesh(new THREE.SphereGeometry(0.24, 28, 18).scale(1, 1.35, 0.3), steel);
-      spoon.position.y = 0.3;
-      const load = new THREE.Mesh(new THREE.SphereGeometry(0.19, 20, 14), new THREE.MeshPhysicalMaterial({ color: '#d7a72f', roughness: 0.22, clearcoat: 1 }));
-      load.position.set(0, 0.3, 0.05);
-      root.add(spoon, load, cylinder(steel, 0.05, 0.07, 0.55, 1.7), capsule(coral, 0.12, 1.5, 4.4));
-      model.soil = (s) => load.scale.set(s + 0.001, s * 1.2 + 0.001, s * 0.6 + 0.001);
-      model.soil(0);
-      model.frame = { center: 1.3, size: 3 };
       break;
     }
     case 'fingers': {

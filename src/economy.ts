@@ -4,7 +4,7 @@ import { tierOf } from './combo';
 import { toolById } from './tools';
 import type { GoalKind, Rare, ToolId } from './types';
 
-export const STARTER_TOOLS: ToolId[] = ['brush', 'gauze', 'tweezers', 'needle', 'fingers'];
+export const STARTER_TOOLS: ToolId[] = ['brush', 'gauze', 'tweezers', 'fingers'];
 
 export const SHOP: ShopItem[] = [
   { id: 'trimmer', name: 'Recortador', price: 70, tools: ['trimmer'], upgrades: [], requires: [],
@@ -14,11 +14,11 @@ export const SHOP: ShopItem[] = [
   { id: 'cream', name: 'Crema', price: 90, tools: ['cream'], upgrades: [], requires: [],
     description: 'Hidrata las zonas secas, siempre sobre piel limpia.' },
   { id: 'extractor', name: 'Extractor', price: 100, tools: ['extractor'], upgrades: [], requires: [],
-    description: 'Más lento que los dedos, pero mucho más amable con la piel.' },
+    description: 'Saca puntos negros y espinillas. Más lento que los dedos, pero mucho más amable con la piel.' },
   { id: 'shaving-kit', name: 'Kit de afeitado', price: 130, tools: ['foam', 'razor'], upgrades: [], requires: [],
     description: 'Espuma y navaja para barbas y bigotes.' },
-  { id: 'fold-kit', name: 'Kit de pliegues', price: 140, tools: ['clamp', 'scraper'], upgrades: [], requires: [],
-    description: 'Dos tenazas para dejar un pliegue abierto y una espátula para vaciarlo.' },
+  { id: 'fold-kit', name: 'Kit de pliegues', price: 120, tools: ['clamp'], upgrades: [], requires: [],
+    description: 'Dos tenazas para dejar un pliegue abierto mientras la gasa lo limpia por dentro.' },
   { id: 'strip', name: 'Tira de poros', price: 160, tools: ['strip'], upgrades: [], requires: [],
     description: 'Se pega, se seca y se lleva los puntos negros superficiales.' },
   { id: 'vacuum', name: 'Aspirador', price: 180, tools: ['vacuum'], upgrades: [], requires: [],
@@ -31,6 +31,12 @@ export const SHOP: ShopItem[] = [
     description: 'La tira también saca los puntos negros profundos.' },
   { id: 'vacuum-double', name: 'Doble boquilla', price: 320, tools: [], upgrades: ['vacuum-double'], requires: ['vacuum'],
     description: 'Si hay otro punto negro cerca, el aspirador saca los dos a la vez.' },
+  { id: 'vacuum-wide', name: 'Boquilla ancha', price: 360, tools: [], upgrades: ['vacuum-wide'], requires: ['vacuum'], after: 'vacuum-double',
+    description: 'El aspirador alcanza los poros desde más lejos, y su segunda boquilla también.' },
+  { id: 'vacuum-triple', name: 'Triple boquilla', price: 420, tools: [], upgrades: ['vacuum-triple'], requires: ['vacuum'], after: 'vacuum-double',
+    description: 'Una boquilla más: saca hasta tres puntos negros a la vez.' },
+  { id: 'vacuum-auto', name: 'Aspirador automático', price: 520, tools: [], upgrades: ['vacuum-auto'], requires: ['vacuum'], after: 'vacuum-double',
+    description: 'Regula la succión solo: basta con pasarlo por encima, sin miedo a pasarse de fuerza.' },
 ];
 
 const PAY_SHARE: Record<Stars, number> = { 1: 0.5, 2: 0.8, 3: 1 };
@@ -63,19 +69,20 @@ const NEEDS: Record<GoalKind, { all: ToolId[] } | { any: ToolId[] }> = {
   brow: { all: ['tweezers'] },
   nose: { any: ['trimmer', 'tweezers'] },
   ear: { any: ['trimmer', 'tweezers'] },
-  ingrown: { all: ['needle', 'tweezers'] },
-  pimple: { all: ['needle', 'fingers'] },
+  ingrown: { all: ['tweezers'] },
+  pimple: { any: ['fingers', 'extractor'] },
   blackhead: { any: ['fingers', 'extractor', 'vacuum'] },
   hydration: { all: ['cream'] },
-  sebum: { all: ['clamp', 'scraper'] },
+  sebum: { all: ['clamp', 'gauze'] },
   stone: { all: ['clamp', 'tweezers'] },
   comb: { all: ['clamp', 'tweezers'] },
   monocle: { all: ['tweezers'] },
   spore: { all: ['fingers'] },
   shroom: { all: ['tweezers'] },
-  boil: { all: ['needle', 'fingers'] },
+  boil: { all: ['fingers'] },
   duck: { all: ['clamp', 'tweezers'] },
   bell: { all: ['clamp', 'tweezers'] },
+  food: { any: ['gauze', 'tweezers'] },
 };
 
 /** Infinity for tools the shop does not sell. */
@@ -113,7 +120,7 @@ export const hasArrived = (profile: Profile, client: Client): boolean => !client
 export function itemState(profile: Profile, item: ShopItem): ShopCard['state'] {
   const has = item.tools.every((t) => profile.tools.includes(t)) && item.upgrades.every((u) => profile.upgrades.includes(u));
   if (has) return 'owned';
-  if (!item.requires.every((t) => profile.tools.includes(t))) return 'locked';
+  if (!item.requires.every((t) => profile.tools.includes(t)) || (item.after && !profile.upgrades.includes(item.after))) return 'locked';
   return profile.coins >= item.price ? 'available' : 'unaffordable';
 }
 

@@ -238,17 +238,18 @@ void surf(vec3 p, vec3 n, float ao, float m, inout vec3 a, inout float r, inout 
   float snoutMask = smoothstep(.30, .13, length(p - vec3(-.04, .03, .92)));
   a = mix(a, vec3(.26, .07, .085), snoutMask * .32 * mFlush);
 
-  // Organically mottled raw bruised-crimson inflammation along the rolled lip of the cheek-pouch
+  // A greasy, darker olive along the rolled lip of the cheek-pouch: never red, or it would look like a wound
   vec3 pp = p - P;
   pp.xy = R(.42) * pp.xy;
   pp.xz = R(-.30) * pp.xz;
   float rimD = length(pp.xy / vec2(.41, .29));
   float pouchRim = smoothstep(1.18, .82, rimD) * smoothstep(.02, .16, pp.z);
-  a = mix(a, vec3(.36, .045, .09), clamp(pouchRim * .52 * mFlush, 0., .68));
+  float nearPouch = smoothstep(1.5, 1., rimD);
+  a = mix(a, vec3(.17, .20, .05), clamp(pouchRim * .45 * mFlush, 0., .6));
 
   // Deep creases: dark swamp-olive + subtle raw bruised burgundy + dark oily crevice grime
   a = mix(a, vec3(.07, .12, .025), smoothstep(.68, .30, ao) * .60);
-  a = mix(a, vec3(.22, .045, .07), smoothstep(.50, .20, ao) * .42);
+  a = mix(a, vec3(.22, .045, .07), smoothstep(.50, .20, ao) * .42 * (1. - nearPouch));
   a = mix(a, vec3(.048, .048, .018), smoothstep(.34, .10, ao) * .6);
 
   // Patchy subcutaneous bruised indigo-plum veins (appear naturally in thin-skin zones!)
@@ -267,8 +268,9 @@ void surf(vec3 p, vec3 n, float ao, float m, inout vec3 a, inout float r, inout 
  }
 
  if (m == 8.) {
-  // Raw wet dark crimson-red lining inside the peeled-open cheek-pouch (strong contrast vs green!)
-  a = mix(vec3(.38, .04, .085), vec3(.24, .11, .035), smoothstep(.42, .72, fbm(p * 7.5)));
+  // Moist khaki-olive lining inside the peeled-open cheek-pouch, paler than the skin and stained by the sebum
+  a = mix(vec3(.25, .26, .09), vec3(.34, .29, .11), smoothstep(.42, .72, fbm(p * 7.5)));
+  a = mix(a, vec3(.12, .14, .04), smoothstep(.6, .25, ao) * .6);
   r = .12;
   w = 1.0;
  }

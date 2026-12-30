@@ -37,10 +37,12 @@ export type Kind =
   | 'boil'
   /** What the mouth on the cheek had swallowed. */
   | 'duck'
+  /** Leftovers of meals stuck around and inside the mouth: wiped off or picked out. */
+  | 'food'
   /** The eyebrows themselves: can be shaved off, but never count towards the goal. */
   | 'browcore';
 
-/** Has to be opened with the needle and squeezed. */
+/** Squeezed out, whole, by the fingers or the extractor. */
 export const isPimple = (kind: Kind): boolean => kind === 'pimple' || kind === 'boil';
 
 export type GoalKind = Exclude<Kind, 'browcore'>;
@@ -58,7 +60,7 @@ export interface Item extends Point {
   hp: number;
   /** Preparation: 1 = hair covered in foam, ready to shave. */
   prep: number;
-  /** Pimples and ingrown hairs must be opened with the needle first. */
+  /** Pimples and ingrown hairs used to be opened with a needle first. Always true for them now; kept for saves. */
   open: boolean;
   /** Set on the one or two special finds of a visit. */
   rare?: Rare;
@@ -81,7 +83,6 @@ export type ToolId =
   | 'foam'
   | 'razor'
   | 'trimmer'
-  | 'needle'
   | 'tweezers'
   | 'fingers'
   | 'extractor'
@@ -89,5 +90,4 @@ export type ToolId =
   | 'strip'
   | 'roller'
   | 'cream'
-  | 'clamp'
-  | 'scraper';
+  | 'clamp';

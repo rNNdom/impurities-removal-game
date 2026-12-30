@@ -30,15 +30,15 @@ const HELD: Partial<Record<ToolId, Voice>> = {
   foam: { loop: 'glide', volume: 0.09, pitch: 1.5 },
 };
 
-/** Tools that only sound while moving, louder the faster they go. */
-const MOVED: Partial<Record<ToolId, Voice>> = {
+/** Tools that only sound while moving, louder the faster they go. `grease` is the gauze going through sebum. */
+const MOVED: Partial<Record<ToolId | 'grease', Voice>> = {
   cream: { loop: 'smear', volume: 0.32, pitch: 1 },
   gauze: { loop: 'rub', volume: 0.42, pitch: 1 },
   brush: { loop: 'glide', volume: 0.1, pitch: 1.35 },
   razor: { loop: 'glide', volume: 0.12, pitch: 1.15 },
   roller: { loop: 'glide', volume: 0.12, pitch: 0.6 },
   strip: { loop: 'glide', volume: 0.16, pitch: 0.8 },
-  scraper: { loop: 'honey', volume: 0.5, pitch: 0.95 },
+  grease: { loop: 'honey', volume: 0.5, pitch: 0.95 },
   // Opening a fold of skin: the same mass, deeper and further away
   fingers: { loop: 'honey', volume: 0.2, pitch: 0.72 },
   clamp: { loop: 'honey', volume: 0.2, pitch: 0.72 },
@@ -142,7 +142,7 @@ export class Sound {
   private noise: AudioBuffer | null = null;
   private output: AudioNode | null = null;
   private readonly takes = new Map<keyof typeof ONE_SHOTS, AudioBuffer[]>();
-  private readonly loops = new Map<ToolId, Texture>();
+  private readonly loops = new Map<ToolId | 'grease', Texture>();
   private held: ToolId | null = null;
   private rise: { gain: GainNode; breath: BiquadFilterNode } | null = null;
   private nextKnock = 0;
@@ -221,7 +221,7 @@ export class Sound {
     this.nextKnock = at + SECOND_DROP.delay + KNOCK_GAP;
   }
 
-  private texture(tool: ToolId, voice: Voice): Texture | null {
+  private texture(tool: ToolId | 'grease', voice: Voice): Texture | null {
     const ctx = this.ready();
     if (!ctx) return null;
     let texture = this.loops.get(tool);
@@ -254,7 +254,7 @@ export class Sound {
   }
 
   /** A tool moving over the skin, in face units per second. Fades by itself when the hand stops. */
-  glide(tool: ToolId, speed: number): void {
+  glide(tool: ToolId | 'grease', speed: number): void {
     const voice = MOVED[tool];
     const texture = voice && this.texture(tool, voice);
     if (!texture) return;
@@ -316,6 +316,10 @@ export class Sound {
         this.play('glob', 0.75, 1.25 - clamp((item.r - 15) / 18, 0, 1) * 0.4);
         return this.knock('plop', 0.5, 0.8, 0.4, true);
       }
+      case 'food':
+        // Crumbs: dry if picked, a little wet if wiped
+        if (tool === 'tweezers') this.play('pluck', 0.35, 1.3);
+        return this.knock('plip', 0.45, 1.1 + Math.random() * 0.35, 0.2);
       case 'stone':
         // Dry and hard, but it leaves a soft hole behind
         this.play('key', 0.5, 1.15);
@@ -448,9 +452,11 @@ export class Sound {
     this.play('glob', 0.3, 1.1, 0.03);
   }
 
-  opened(): void {
-    this.play('tick', 0.7, 1.15);
-    this.play('tick', 0.5, 0.8, 0.055);
+  /** A grunt from deep down the throat: whoever sits in the chair did not like that. */
+  complain(): void {
+    this.play('glob', 0.7, 0.42);
+    this.play('bubble', 0.3, 0.45, 0.1);
+    this.play('glob', 0.45, 0.36, 0.2);
   }
 
   snap(): void {

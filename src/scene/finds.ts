@@ -16,7 +16,7 @@ const smooth = (a: number, b: number, v: number) => {
 
 export interface FindPose extends RarePhase {
   open: boolean;
-  /** Progress of the needle, 0 to 1. */
+  /** How far it has been opened before pulling, 0 to 1. Nothing is opened first any more: always 0. */
   opening: number;
   /** Top of the skin over it, in head space. */
   root: THREE.Vector3;
