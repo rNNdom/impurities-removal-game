@@ -2016,6 +2016,8 @@ export class Stage {
   private followFold(): void {
     clearFolds(this.uniforms);
     this.hideout?.dress(this.uniforms);
+    const stains = this.uniforms.uStains.value;
+    for (let i = this.hideout?.stains(stains) ?? 0; i < stains.length; i++) stains[i].w = 0;
     this.uniforms.uClean.value = this.hideout?.clean ?? 0;
   }
 

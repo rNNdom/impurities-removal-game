@@ -39,6 +39,9 @@ function lumpGeometry(seed: number): THREE.BufferGeometry {
   return g;
 }
 
+/** How far a stain of sebum spreads, in times the radius of its item. */
+const STAIN = 1.5;
+
 /** A stone: lumpy, chalky and pitted. */
 function stoneGeometry(seed: number): THREE.BufferGeometry {
   const g = lumpGeometry(seed);
@@ -111,13 +114,16 @@ export interface HideoutScene {
   dress(uniforms: SkinUniforms): void;
   /** Straight out of it, in the scene; of several, out of the one an item is in. */
   outwards(item?: Item): THREE.Vector3;
+  /** Stains of sebum for the skin to paint, from `from` on. Returns where the next one goes. */
+  stains(out: THREE.Vector4[], from?: number): number;
 }
 
 /** What a hideout holds and what keeps it open. Each kind says where its space is and how it moves. */
 export abstract class HideoutView implements HideoutScene {
   readonly root = new THREE.Group();
   protected pieces: Piece[] = [];
-  private readonly sebum = new THREE.MeshPhysicalMaterial({ color: '#d7a72f', roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.12 });
+  // Sebum is a stain the skin paints itself (see stains()): its piece only marks where it is, to aim at it
+  private readonly sebum = new THREE.MeshBasicMaterial({ visible: false });
   private readonly stone = new THREE.MeshStandardMaterial({ color: '#e2cd8c', roughness: 0.9 });
   protected readonly cordMaterial = new THREE.MeshStandardMaterial({ color: '#f3bd45', roughness: 0.8 });
   /** The one the tweezers have, and how far they have brought it. */
@@ -136,8 +142,9 @@ export abstract class HideoutView implements HideoutScene {
       const baked = own[item.kind];
       if (!isTucked(item) && !baked) continue;
       const hard = item.kind === 'stone';
-      const mesh = baked ?? (hard ? new THREE.Mesh(stoneGeometry(item.seed), this.stone) : new THREE.Mesh(lumpGeometry(item.seed), this.sebum));
-      mesh.castShadow = mesh.receiveShadow = true;
+      const mesh = baked ?? (hard ? new THREE.Mesh(stoneGeometry(item.seed), this.stone) : new THREE.Mesh(new THREE.SphereGeometry(1, 8, 6), this.sebum));
+      mesh.castShadow = hard || !!baked;
+      mesh.receiveShadow = true;
       this.root.add(mesh);
       const at = hideout.fromPlane(item);
       const piece: Piece = { item, mesh, at, z: 0, now: { ...at, z: 0 }, seen: item.hp, own: null };
@@ -158,9 +165,25 @@ export abstract class HideoutView implements HideoutScene {
         const hit = hits[i * AROUND.length + k];
         return hit === null ? 0 : START - hit / SCALE;
       });
-      piece.z = Math.max(depths[0], ...depths.map((d) => d - r * 0.35)) + r * (hard ? 0.55 : 0.3);
+      // A stone sits on the flesh; a stain lies right on it, over the middle
+      piece.z = hard ? Math.max(depths[0], ...depths.map((d) => d - r * 0.35)) + r * 0.55 : depths[0];
     });
     this.clean = this.share;
+  }
+
+  /**
+   * Stains of sebum still there, for the skin to paint: middle in the space of the sculpture (where the skin is as
+   * modelled, before it folds) and how far each spreads. Written from `from` on; returns where the next one goes.
+   */
+  stains(out: THREE.Vector4[], from = 0): number {
+    let next = from;
+    for (const p of this.pieces) {
+      if (p.item.kind !== 'sebum' || p.item.hp <= 0 || next >= out.length) continue;
+      const { x, y, z } = worldToSculpt(this.project({ ...p.at, z: p.z }));
+      // Wiped, it shrinks towards its middle until nothing is left
+      out[next++].set(x, y, z, (p.item.r / SCULPT.scale) * STAIN * (0.25 + 0.75 * p.seen));
+    }
+    return next;
   }
 
   /** Between its space and the scene. */
@@ -248,10 +271,13 @@ export abstract class HideoutView implements HideoutScene {
       if (this.pulled?.item === p.item) p.mesh.position.add(this.pulled.by);
       if (p.own) continue;
       p.seen += (hp - p.seen) * (1 - Math.exp(-dt * 14));
-      const hard = kind === 'stone';
-      const size = (hard ? 1 : 0.45 + 0.55 * p.seen) * (r / SCULPT.scale) * SCALE;
-      p.mesh.rotation.set(seed * 6, seed * 3, 0.42 + (seed - 0.5) * 0.7);
-      p.mesh.scale.set(size * 1.12, size * (hard ? 0.9 : 0.62 + 0.1 * p.seen), size * (hard ? 0.9 : 0.7));
+      const size = (r / SCULPT.scale) * SCALE;
+      if (kind === 'stone') {
+        p.mesh.rotation.set(seed * 6, seed * 3, 0.42 + (seed - 0.5) * 0.7);
+        p.mesh.scale.set(size * 1.12, size * 0.9, size * 0.9);
+        continue;
+      }
+      p.mesh.scale.setScalar(size * STAIN * 0.6);
     }
     this.poseHolders(dt, camera, clamping);
   }

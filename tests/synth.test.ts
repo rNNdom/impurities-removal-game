@@ -99,6 +99,23 @@ describe('synth', () => {
     expect(loudness(synth.rubLoop(RATE, createRng(6))) * 0.42).toBeGreaterThan(loudness(synth.glideLoop(RATE, createRng(6))) * 0.13 * 2);
   });
 
+  it('a tonsil stone clacks like a pebble: sharp knocks, each one sooner and softer, and nothing that rings on', () => {
+    const data = synth.pebble(RATE, createRng(5));
+    const onsets: number[] = [];
+    const window = Math.floor(0.004 * RATE);
+    let quiet = true;
+    for (let start = 0; start + window < data.length; start += window) {
+      const level = peakOf(data.slice(start, start + window));
+      if (quiet && level > 0.1) onsets.push(start / RATE);
+      quiet = level < 0.05;
+    }
+    expect(onsets.length).toBeGreaterThanOrEqual(3);
+    const gaps = onsets.slice(1).map((t, i) => t - onsets[i]);
+    for (let i = 1; i < gaps.length; i++) expect(gaps[i]).toBeLessThan(gaps[i - 1]);
+    // Each knock is over within a few milliseconds, unlike a drop of water
+    expect(peakOf(data.slice(Math.floor((onsets[0] + 0.025) * RATE), Math.floor((onsets[0] + 0.06) * RATE)))).toBeLessThan(0.1);
+  });
+
   it('pimples knock deeper than blackheads', () => {
     expect(brightness(synth.plop(RATE, createRng(5)))).toBeLessThan(brightness(synth.drop(RATE, createRng(5))));
     expect(brightness(synth.splurt(RATE, createRng(5)))).toBeLessThan(brightness(synth.plip(RATE, createRng(5))));

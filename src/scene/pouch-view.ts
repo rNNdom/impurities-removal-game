@@ -17,7 +17,8 @@ export class PouchView extends HideoutView {
     const { inside, rest: [least, most] } = this.fold.shape;
     this.level = inside;
     this.holders = { upper: new Holder(this.root, this.cordMaterial), lower: new Holder(this.root, this.cordMaterial) };
-    for (const p of this.pieces) if (!p.own) p.z = Math.min(most, Math.max(least, p.z));
+    // Stains lie on the flesh wherever it is; only what sits on it is kept within bounds
+    for (const p of this.pieces) if (!p.own && p.item.kind !== 'sebum') p.z = Math.min(most, Math.max(least, p.z));
   }
 
   private get fold(): Fold {
@@ -165,6 +166,9 @@ export class FoldsView implements HideoutScene {
   }
   dress(uniforms: SkinUniforms): void {
     for (const view of this.views) view.dress(uniforms);
+  }
+  stains(out: THREE.Vector4[], from = 0): number {
+    return this.views.reduce((next, view) => view.stains(out, next), from);
   }
   /** Out of the fold something is in, or of the one in hand. */
   outwards(item?: Item): THREE.Vector3 {

@@ -133,6 +133,36 @@ export function pluck(rate: number, rng: Rng): Float32Array {
   return normalise(out, 0.8);
 }
 
+/** One hard knock of stone on stone: instant attack, a few inharmonic rings that die at once, no pitch to speak of. */
+function clack(rate: number, rng: Rng, frequency: number, size: number): Float32Array {
+  const out = new Float32Array(Math.floor(0.05 * rate));
+  const grit = dullNoise(out.length, rate, 1700, rng);
+  for (let i = 0; i < out.length; i++) out[i] = grit[i] * 0.55 * Math.exp(-i / rate / (0.0016 * size));
+  for (const [ratio, decay, volume] of [[1, 0.007, 1], [1.59, 0.005, 0.55], [2.43, 0.0035, 0.35], [3.17, 0.0025, 0.2]])
+    addBubble(out, rate, { at: 0, frequency: frequency * ratio * between(rng, 0.97, 1.03), climb: 0, decay: decay * size, volume });
+  return out;
+}
+
+/**
+ * A tonsil stone pulled out and dropped in the tray: a dry clack, then it skips a few times, each one sooner and
+ * softer, like a pebble on a counter. Nothing wet about it.
+ */
+export function pebble(rate: number, rng: Rng): Float32Array {
+  const out = new Float32Array(Math.floor(0.34 * rate));
+  const base = between(rng, 520, 640);
+  let at = 0;
+  let gap = between(rng, 0.085, 0.11);
+  for (let hit = 0; hit < 5; hit++) {
+    const knock = clack(rate, rng, base * between(rng, 0.92, 1.12), 1 - hit * 0.15);
+    const start = Math.floor(at * rate);
+    const volume = 0.72 ** hit;
+    for (let k = 0; k < knock.length && start + k < out.length; k++) out[start + k] += knock[k] * volume;
+    at += gap;
+    gap *= between(rng, 0.58, 0.7);
+  }
+  return normalise(out, 0.85);
+}
+
 /** A keycap bottoming out: every button in the interface. */
 export function key(rate: number, rng: Rng): Float32Array {
   return thock(rate, rng, between(rng, 185, 205), 0.016);

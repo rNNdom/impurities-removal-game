@@ -4,7 +4,7 @@ import * as synth from './synth';
 import { isPimple, type Item, type Rare, type ToolId } from './types';
 
 const ONE_SHOTS = {
-  drop: synth.drop, plop: synth.plop, plip: synth.plip, splurt: synth.splurt, pluck: synth.pluck, key: synth.key, tick: synth.tick, bubble: synth.bubble,
+  drop: synth.drop, plop: synth.plop, pebble: synth.pebble, plip: synth.plip, splurt: synth.splurt, pluck: synth.pluck, key: synth.key, tick: synth.tick, bubble: synth.bubble,
   bar: synth.bar, dollop: synth.dollop, glob: synth.glob, peel: synth.peel, rinse: synth.rinse,
   coins: synth.coins, counter: synth.counter,
   note: synth.note, step: synth.step, hush: synth.hush, find: synth.find, findGolden: synth.findGolden, jarFull: synth.jarFull,
@@ -321,10 +321,8 @@ export class Sound {
         if (tool === 'tweezers') this.play('pluck', 0.35, 1.3);
         return this.knock('plip', 0.45, 1.1 + Math.random() * 0.35, 0.2);
       case 'stone':
-        // Dry and hard, but it leaves a soft hole behind
-        this.play('key', 0.5, 1.15);
-        this.play('glob', 0.35, 1.35, 0.06);
-        return this.knock('drop', 0.8, 0.8, 0.4, true);
+        // A pebble: it clacks and skips across the tray, without a drop of anything wet
+        return this.knock('pebble', 0.95, 0.9 + Math.random() * 0.25, 0.4);
       case 'spore': {
         // A leaking tap that keeps a tune: each one a little higher, and round again
         const now = performance.now();

@@ -21,7 +21,12 @@ export interface SkinUniforms extends FoldUniforms {
   uClean: { value: number };
   /** Middle of the mouth, sideways. */
   uMouth: { value: number };
+  /** Stains of sebum on a sculpted face: middle in the space of the sculpture and how far each spreads (0: none). */
+  uStains: { value: THREE.Vector4[] };
 }
+
+/** Most stains of sebum one face can have at once. */
+export const STAINS = 24;
 
 const VERTEX_HEAD = /* glsl */ `
 #include <common>
@@ -177,22 +182,34 @@ foldSkin(folded, objectNormal);`)
     .replace('#include <begin_vertex>', 'vec3 transformed = folded;')
     .replaceAll('abs(position.x)', 'abs(position.x - uMouth)').replaceAll('sign(position.x)', 'sign(position.x - uMouth)');
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', `#include <common>\nvarying vec3 vExtra;\nvarying vec3 vRest;\nuniform float uClean;\n${grain.replace(/#define PI.*/, '')}`)
+    .replace('#include <common>', `#include <common>\nvarying vec3 vExtra;\nvarying vec3 vRest;\nuniform float uClean;\nuniform vec4 uStains[${STAINS}];\n${grain.replace(/#define PI.*/, '')}`)
     .replace('#include <map_fragment>', `diffuseColor.rgb = vColor.rgb;
 float inside = smoothstep(.6, .9, vExtra.z);
+// Sebum is a stain on the flesh, ragged at the edge and thicker towards the middle
+float stain = 0.;
+for (int i = 0; i < ${STAINS}; i++) {
+  vec4 s = uStains[i];
+  if (s.w <= 0.) continue;
+  float ragged = 1. + .45 * (vn(vRest * 16. + float(i) * 7.3) - .5) + .2 * (vn(vRest * 41. + float(i)) - .5);
+  stain = max(stain, smoothstep(1., .62, length(vRest - s.xyz) / (s.w * ragged)));
+}
+vec3 grease = mix(vec3(.8, .6, .17), vec3(.96, .8, .34), vn(vRest * 26.)) * (.85 + .3 * vn(vRest * 70.));
 {
   float dirty = inside * (1. - uClean);
   vec3 c = diffuseColor.rgb;
-  c = mix(c, vec3(.42, .17, .15) * (.8 + .4 * vn(vRest * 9.)), inside * uClean);
+  // Rinsed, the flesh keeps its own colour: a red of its own would look like a wound
+  c *= mix(1., .9 + .2 * vn(vRest * 9.), inside * uClean);
   // A greasy film, too even to be taken for something to scrape off
   c = mix(c, vec3(.34, .17, .05), smoothstep(.35, .75, fbm(vRest * 6.)) * .45 * dirty);
   diffuseColor.rgb = max(vec3(0.), mix(vec3(dot(c, vec3(.3, .6, .1))), c, 1.28));
+  diffuseColor.rgb = mix(diffuseColor.rgb, grease, stain * .92);
 }`)
     .replace('#include <color_fragment>', '')
-    .replace('roughnessFactor = 0.56 + 0.1 * clump.g;', 'roughnessFactor = mix(.46 + .1 * clump.g, .24, inside);')
+    .replace('roughnessFactor = 0.56 + 0.1 * clump.g;', 'roughnessFactor = mix(mix(.46 + .1 * clump.g, .24, inside), .1, stain);')
     // Smooth and wet inside, without the grain of the skin
     .replace('vec2(dFdx(coat.height), dFdy(coat.height))', 'vec2(dFdx(coat.height), dFdy(coat.height)) * (1. - .85 * inside)')
-    .replace('#include <aomap_fragment>', `float shade = max(vExtra.x, .22);
+    // A stain catches the light even deep in a fold, or it would be lost in the dark
+    .replace('#include <aomap_fragment>', `float shade = max(vExtra.x, mix(.22, .55, stain));
 reflectedLight.indirectDiffuse *= pow(vec3(shade), vec3(.75, 1.15, 1.25));
 reflectedLight.indirectSpecular *= shade;
 reflectedLight.directDiffuse *= mix(.45, 1., shade);
@@ -244,6 +261,7 @@ export function createSkinMaterial(layers: SkinLayers, shared?: SkinUniforms): S
     uGlow: { value: new THREE.Color() },
     ...createFoldUniforms(),
     uClean: { value: 0 },
+    uStains: { value: Array.from({ length: STAINS }, () => new THREE.Vector4()) },
     uMouth: { value: 0 },
   };
   const material = new THREE.MeshStandardMaterial({ roughness: 0.55, vertexColors: !!shared });
