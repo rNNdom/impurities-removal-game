@@ -11,8 +11,9 @@ const ONE_SHOTS = {
 };
 /** Played in tune and rendered only once: they are melodies, not knocks. */
 const TUNED = new Set<keyof typeof ONE_SHOTS>(['bar', 'note', 'step', 'find', 'findGolden']);
-/** Several takes of each, so a long session does not sound like one sample on repeat. */
+/** Several takes of each, so a long session does not sound like one sample on repeat. Drops are heard the most. */
 const TAKES = 5;
+const DROP_TAKES = 12;
 
 const LOOPS = { smear: synth.smearLoop, glide: synth.glideLoop, air: synth.airLoop, purr: synth.purrLoop, honey: synth.honeyLoop, rub: synth.rubLoop };
 
@@ -46,7 +47,7 @@ const MOVED: Partial<Record<ToolId, Voice>> = {
 const PENTATONIC = [0, 2, 4, 7, 9, 12];
 const semitones = (n: number) => 2 ** (n / 12);
 /** An extraction is two drops: the second, smaller, is the splash of the first. Delay in seconds, the rest relative to it. */
-const SECOND_DROP = { delay: 0.085, pitch: 1.28, volume: 0.62 };
+const SECOND_DROP = { delay: 0.05, pitch: 1.28, volume: 0.62 };
 /** Shortest gap between knocks, in seconds: many at once turn into a rattle instead of one loud hit. */
 const KNOCK_GAP = 0.042;
 
@@ -118,6 +119,14 @@ export function extractionPitch({ kind, r }: Pick<Item, 'kind' | 'r'>): number {
   return 1;
 }
 
+/** The biggest ones, which always sound deep. */
+const isBig = ({ kind, r }: Pick<Item, 'kind' | 'r'>) => (kind === 'blackhead' ? r > 3.3 : isPimple(kind) && r > 7.6);
+
+/** Pitch of the drops of an extraction: anything goes, except for the biggest ones. `roll` goes from 0 to 1. */
+export function dropPitch(item: Pick<Item, 'kind' | 'r'>, roll: number): number {
+  return isBig(item) ? Math.min(0.78, extractionPitch(item)) * (0.86 + 0.14 * roll) : 0.92 * 1.75 ** roll;
+}
+
 interface Texture {
   gain: GainNode;
   source: AudioBufferSourceNode;
@@ -171,7 +180,7 @@ export class Sound {
   private takesOf(ctx: AudioContext, name: keyof typeof ONE_SHOTS): AudioBuffer[] {
     let takes = this.takes.get(name);
     if (!takes) {
-      takes = Array.from({ length: TUNED.has(name) ? 1 : TAKES }, () => this.buffer(ctx, ONE_SHOTS[name](ctx.sampleRate, Math.random)));
+      takes = Array.from({ length: TUNED.has(name) ? 1 : name === 'drop' || name === 'plop' ? DROP_TAKES : TAKES }, () => this.buffer(ctx, ONE_SHOTS[name](ctx.sampleRate, Math.random)));
       this.takes.set(name, takes);
     }
     return takes;
@@ -301,8 +310,8 @@ export class Sound {
         this.play('bubble', 0.4, 0.7, 0.16);
         this.play('bubble', 0.34, 0.95, 0.27);
         return this.knock('drop', 0.8, 0.85, 0.4, true);
-      case 'pimple': return this.knock('plop', 0.95, extractionPitch(item), 0.6, twice);
-      case 'blackhead': return this.knock('drop', 0.85, extractionPitch(item), 0.6, twice);
+      case 'pimple': return this.knock('plop', 0.95, dropPitch(item, Math.random()), 0.6, twice);
+      case 'blackhead': return this.knock('drop', 0.85, dropPitch(item, Math.random()), 0.6, twice);
       case 'sebum': {
         this.play('glob', 0.75, 1.25 - clamp((item.r - 15) / 18, 0, 1) * 0.4);
         return this.knock('plop', 0.5, 0.8, 0.4, true);

@@ -100,14 +100,15 @@ export function splurt(rate: number, rng: Rng): Float32Array {
 
 /**
  * A drop falling into water: the touch of it on the surface and, right after, the bubble it traps, whose note climbs as
- * it closes. A little of the wooden knock stays underneath, or it would have no weight.
+ * it closes. A little of the wooden knock stays underneath, or it would have no weight. No two are alike: how round,
+ * hollow, wet or woody each one is comes from the dice.
  */
 function waterDrop(rate: number, rng: Rng, frequency: number, decay: number): Float32Array {
   const out = new Float32Array(Math.floor((0.012 + decay * 6.5) * rate));
   addBubble(out, rate, { at: 0, frequency: frequency * 1.9, climb: -0.1, decay: 0.0035, volume: 0.3 });
-  addBubble(out, rate, { at: 0.009, frequency, climb: between(rng, 0.42, 0.52), decay, volume: 1 });
-  addBubble(out, rate, { at: 0.012, frequency: frequency * 2.05, climb: 0.5, decay: decay * 0.4, volume: 0.14 });
-  mix(out, rate, thock(rate, rng, frequency * 0.55, 0.016), 0, 0.4);
+  addBubble(out, rate, { at: 0.009, frequency, climb: between(rng, 0.35, 0.65), decay: decay * between(rng, 0.75, 1), volume: 1 });
+  addBubble(out, rate, { at: 0.012, frequency: frequency * between(rng, 1.5, 2.6), climb: 0.5, decay: decay * between(rng, 0.3, 0.6), volume: between(rng, 0.06, 0.34) });
+  mix(out, rate, thock(rate, rng, frequency * between(rng, 0.5, 0.75), 0.016), 0, between(rng, 0.2, 0.6));
   return normalise(out, 0.85);
 }
 

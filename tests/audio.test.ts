@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { comboVoices, extractionPitch, phaseHits } from '../src/audio';
+import { comboVoices, dropPitch, extractionPitch, phaseHits } from '../src/audio';
 import type { RareId } from '../src/types';
 
 const A3 = 220;
@@ -41,6 +41,13 @@ describe('special finds', () => {
     expect(extractionPitch({ kind: 'blackhead', r: 4 })).toBeCloseTo(0.75);
     expect(extractionPitch({ kind: 'pimple', r: 5 })).toBeCloseTo(1.25);
     expect(extractionPitch({ kind: 'pimple', r: 9 })).toBeCloseTo(0.75);
+  });
+
+  it('and the biggest ones are always deeper than the rest, which can sound like anything', () => {
+    for (const [kind, small, big] of [['blackhead', 3.2, 3.4], ['pimple', 7.5, 7.7]] as const) {
+      expect(dropPitch({ kind, r: big }, 1)).toBeLessThan(dropPitch({ kind, r: small }, 0) * 0.9);
+      expect(dropPitch({ kind, r: small }, 1) / dropPitch({ kind, r: small }, 0)).toBeGreaterThan(1.5);
+    }
   });
 
   it.each<RareId>(['giant', 'endless', 'volcano', 'fossil', 'antenna'])('%s goes deeper and never higher with each phase', (id) => {
