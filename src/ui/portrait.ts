@@ -1,4 +1,10 @@
-import { copyCanvas, h, svg } from './dom';
+import { h, svg } from './dom';
+
+/**
+ * Where the picture of each client is: drawn ahead of time by the game itself and shipped as a small image, so the lobby
+ * shows them at once instead of modelling every sculpted face first. To draw them again, see the README.
+ */
+export const portraitOf = (id: string): string => `${import.meta.env.BASE_URL}portraits/${id}.webp`;
 
 const SKIN = ['#e0a375', '#c98a5e', '#f0c39c', '#9c6644', '#d99a6c'];
 const TOWEL = ['#ee6c5b', '#f7fbf8', '#f3bd45', '#6fb3a0', '#b93d30'];
@@ -31,9 +37,9 @@ const shadow = () => svg('0 0 100 120', 'hub-face',
   '<path d="M41 52q1-10 10-10 9 0 9 8 0 5-5 8-4.500 3-4.500 8M50.500 75v1" fill="none" stroke="#bcd8cd" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>');
 
 /** Decorative: the name is always written next to it. */
-export function createPortrait(id: string): { element: HTMLElement; set: (picture?: HTMLCanvasElement, unknown?: boolean) => void } {
+export function createPortrait(id: string): { element: HTMLElement; set: (picture?: string, unknown?: boolean) => void } {
   const element = h('span', { class: 'hub-portrait' }, placeholder(id));
-  let current: HTMLCanvasElement | undefined | null;
+  let current: string | undefined | null;
   return {
     element,
     set(picture, unknown = false) {
@@ -44,8 +50,11 @@ export function createPortrait(id: string): { element: HTMLElement; set: (pictur
       }
       if (picture === current) return;
       current = picture;
-      // As it is: turned into the address of an image, the browser would have to encode it, fetch it and decode it
-      element.replaceChildren(picture ? copyCanvas(picture) : placeholder(id));
+      if (!picture) return void element.replaceChildren(placeholder(id));
+      // The stand-in stays until the picture is there, and comes back if it never arrives
+      const image = h('img', { class: 'hub-face', src: picture, alt: '', decoding: 'async', draggable: 'false' });
+      image.addEventListener('load', () => current === picture && element.replaceChildren(image), { once: true });
+      image.addEventListener('error', () => current === picture && element.replaceChildren(placeholder(id)), { once: true });
     },
   };
 }

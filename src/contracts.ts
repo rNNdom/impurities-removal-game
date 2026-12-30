@@ -190,8 +190,8 @@ export interface ClientCard {
   softHoles?: boolean;
   /** This client has an unfinished visit. */
   inProgress: boolean;
-  /** Image URL of the face, if there is one. */
-  portrait?: HTMLCanvasElement;
+  /** Address of the picture of the face, if there is one. */
+  portrait?: string;
 }
 
 export interface ShopCard {

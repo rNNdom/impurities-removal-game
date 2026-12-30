@@ -148,7 +148,7 @@ export const startVisit = (profile: Profile, id: ClientId): Game =>
 export const canServe = (profile: Profile, client: Client): boolean =>
   hasArrived(profile, client) && !clientsBefore(profile, client).length && !missingTools(kindsOf(characterOf(client)), profile.tools).length;
 
-export function hubView({ profile, game, unsaved, visitUnsaved }: Career, portraits: ReadonlyMap<ClientId, HTMLCanvasElement>, sound = true, softHoles = false): HubView {
+export function hubView({ profile, game, unsaved, visitUnsaved }: Career, portraits: ReadonlyMap<ClientId, string>, sound = true, softHoles = false): HubView {
   const current = game && clientOf(game).id;
   return {
     coins: profile.coins,

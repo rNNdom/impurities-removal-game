@@ -86,7 +86,7 @@ describe('those from far away', () => {
     for (const profile of [rich(), veteranProfile()])
       for (const c of strangers) {
         expect(canServe(profile, c), c.id).toBe(false);
-        const card = hubView(career(profile), new Map([[c.id, {} as HTMLCanvasElement]])).clients.find((k) => k.id === c.id)!;
+        const card = hubView(career(profile), new Map([[c.id, 'face.webp']])).clients.find((k) => k.id === c.id)!;
         expect(card).toMatchObject({ away: true, stranger: true, request: c.rumour, portrait: undefined });
         expect(JSON.stringify({ ...card, id: null })).not.toContain(c.name);
       }

@@ -24,6 +24,7 @@ import { createFindCard } from './find-card';
 import { createHub } from './hub';
 import { createJarWidget } from './jar-widget';
 import { createPayment } from './payment';
+import { portraitOf } from './portrait';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const options = new URLSearchParams(location.search);
@@ -118,7 +119,7 @@ function view(): HubView {
       missing: needs.filter((t) => !tools.has(t)).map((t) => toolById(t).name),
       waitingFor: person.id === 'don-popi' ? people.filter((p) => p.id !== 'don-popi' && !p.visits).map((p) => p.name) : [],
       inProgress: person.id === current,
-      portrait: person.id === 'don-popi' ? portrait : undefined,
+      portrait: person.id === 'don-popi' && portrait ? portraitOf('don-popi') : undefined,
     })),
     shop: articles.map(({ tools: _, requires, ...item }) => {
       const locked = requires && !tools.has(requires);

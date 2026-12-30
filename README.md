@@ -80,6 +80,10 @@ Pasarse de fuerza o afeitar a contrapelo irrita la piel y baja la calificación.
 - Rueda, pellizco o botones +/−: zoom hacia donde apuntas.
 - Tocar una impureza de la lista: resalta dónde quedan y elige la herramienta que toca.
 
+## Retratos de la sala
+
+Las caras de la sala son imágenes `public/portraits/<cliente>.webp`, dibujadas de antemano por el propio juego: así aparecen al instante, sin esperar a que cada escultura se modele en el dispositivo. Si cambia una cara, se vuelven a sacar con `npm run dev`, escribiendo `await popina.downloadPortraits()` en la consola del navegador y copiando los diez archivos descargados a `public/portraits/`.
+
 ## Estructura
 
 | Archivo | Contenido |

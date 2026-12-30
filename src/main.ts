@@ -20,6 +20,7 @@ import { Stage } from './scene/stage';
 import { isUnderStrip } from './strip';
 import { loadSoftHoles, loadSound, saveGame, saveSoftHoles, saveSound } from './storage';
 import { showTimings, timed } from './timing';
+import { portraitOf } from './ui/portrait';
 import { GOALS, labelOf, TOOLS, toolById, type Tool } from './tools';
 import type { GoalKind, Item, Point, Rare, ToolId } from './types';
 import { createCoinBadge } from './ui/coins';
@@ -55,7 +56,8 @@ const sound = new Sound();
 sound.enabled = loadSound();
 
 // --- Lobby -----------------------------------------------------------------
-const portraits = new Map<ClientId, HTMLCanvasElement>();
+/** Drawn ahead of time and shipped with the game: they show at once. */
+const portraits = new Map<ClientId, string>(CLIENTS.map((c) => [c.id, portraitOf(c.id)]));
 const icons = new Map<ToolId, HTMLCanvasElement>();
 let inLobby = true;
 /** Until the scene is ready, remembers who was chosen. */
@@ -79,7 +81,7 @@ const hub = createHub(document.body, {
     redecorate(career, id);
     decorated();
     refreshLobby();
-    void drawPortraits(); // someone new may have come in
+    void warmUp(); // someone new may have come in
   },
   onSound: () => toggleSound(),
   onSoftHoles() {
@@ -133,7 +135,7 @@ canvas.addEventListener('webglcontextlost', () => {
 canvas.addEventListener('webglcontextrestored', () => {
   clearTimeout(lostTimer);
   hideToast();
-  void drawPortraits();
+  void warmUp();
   refreshLobby();
 });
 stage.softHoles = loadSoftHoles();
@@ -1122,7 +1124,7 @@ function openLobby(): void {
   inLobby = true;
   app.inert = true;
   hub.show(lobbyView());
-  void drawPortraits();
+  void warmUp();
 }
 
 function beginVisit(id: ClientId): void {
@@ -1184,7 +1186,7 @@ confirmDialog.addEventListener('close', () => {
   wanted = null;
   if (confirmDialog.returnValue === 'leave' && id) beginVisit(id);
   else if (confirmDialog.returnValue === 'stay') enterGame();
-  else void drawPortraits(); // may have been interrupted
+  else void warmUp(); // may have been interrupted
 });
 
 /** Everything is clean. The visit is paid right here, before any celebration: closing the page changes nothing. */
@@ -1257,36 +1259,24 @@ $('lobby').addEventListener('click', () => {
   openLobby();
 });
 
-let drawing = false;
-/** Fills in the faces of the lobby one by one, letting it breathe in between. Each one is drawn only once. */
-async function drawPortraits(): Promise<void> {
-  if (drawing) return;
-  drawing = true;
+let warming = false;
+/**
+ * Gets the sculpted clients who have come ready one by one, letting the lobby breathe in between, so that sitting them
+ * down takes no wait. Their pictures do not depend on it: those are images that come with the game.
+ */
+async function warmUp(): Promise<void> {
+  if (warming) return;
+  warming = true;
   for (const client of CLIENTS) {
-    if (portraits.has(client.id) || !hasArrived(career.profile, client)) continue;
+    const character = characterOf(client);
+    if (!character.sculpture || warm.has(client.id) || !hasArrived(career.profile, client)) continue;
     await new Promise((resolve) => setTimeout(resolve, 60));
-    // The first time, sculpted ones take a moment to model
-    if (!(await prepareSculpture(characterOf(client)).then(() => true, () => false))) continue;
+    if (!(await prepareSculpture(character).then(() => true, () => false))) continue;
     if (!inLobby || document.querySelector('dialog[open]')) break;
-    const face = Object.assign(document.createElement('canvas'), { width: 340, height: 408 });
-    // Portraits never show holes: they come before anyone could have asked not to see them
-    const wasSoft = stage.softHoles;
-    stage.softHoles = true;
-    const ready = stage.prepare(sampleOf(client));
-    stage.softHoles = wasSoft;
-    await ready;
+    await stage.prepare(sampleOf(client));
     warm.add(client.id);
-    if (!inLobby || document.querySelector('dialog[open]')) break;
-    stage.softHoles = true;
-    const drawn = timed(`dibujar a ${client.name}`);
-    stage.portraits([{ game: sampleOf(client), canvas: face }], { keepFace: false, plain: true });
-    drawn();
-    stage.softHoles = wasSoft; // sitting down loads the visit again
-    if (stage.lost) break; // an empty picture would stay for good
-    portraits.set(client.id, face);
-    refreshLobby();
   }
-  drawing = false;
+  warming = false;
 }
 
 saveButton.addEventListener('click', () => {
@@ -1348,8 +1338,27 @@ refreshLobby(); // the shop has its icons now
 if (career.game?.finished) showFinish(); // closed before seeing the result
 else {
   if (requested) serve(requested);
-  void drawPortraits();
+  void warmUp();
 }
 requestAnimationFrame(frame);
 
-if (import.meta.env.DEV) Object.assign(window, { popina: { game: () => game, career, stage, anchor, selectTool, diagnose, grip: () => grip, depthOf, lumpSpot: (id: number) => { const r = canvas.getBoundingClientRect(); const p = stage.project(game.items[id]); return { x: p.x + r.left, y: p.y + r.top }; }, isHair } });
+/**
+ * Only while developing: draws the picture of every client with the game itself and downloads them, to be put in
+ * public/portraits whenever a face changes. They never show holes: they come before anyone could ask not to see them.
+ */
+async function downloadPortraits(): Promise<void> {
+  const wasSoft = stage.softHoles;
+  for (const client of CLIENTS) {
+    await prepareSculpture(characterOf(client)).catch(() => {});
+    stage.softHoles = true;
+    await stage.prepare(sampleOf(client));
+    const face = Object.assign(document.createElement('canvas'), { width: 340, height: 408 });
+    stage.portraits([{ game: sampleOf(client), canvas: face }], { keepFace: false, plain: true });
+    stage.softHoles = wasSoft;
+    const link = Object.assign(document.createElement('a'), { href: face.toDataURL('image/webp', 0.86), download: `${client.id}.webp` });
+    link.click();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+}
+
+if (import.meta.env.DEV) Object.assign(window, { popina: { downloadPortraits, game: () => game, career, stage, anchor, selectTool, diagnose, grip: () => grip, depthOf, lumpSpot: (id: number) => { const r = canvas.getBoundingClientRect(); const p = stage.project(game.items[id]); return { x: p.x + r.left, y: p.y + r.top }; }, isHair } });
